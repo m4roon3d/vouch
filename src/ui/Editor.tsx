@@ -3,12 +3,15 @@ import { COUNTRIES } from '../lib/countries'
 import { showRange } from '../lib/dates'
 import { bullets, patchCv, patchFact, unbacked } from '../lib/edit'
 import { demandFor, readiness, type Need } from '../lib/readiness'
-import { newestFirst, resolve } from '../lib/resolve'
-import { quality, type Fix } from '../lib/score'
+import { newestFirst, resolve, type ResolvedCv } from '../lib/resolve'
+import { INKS } from '../lib/templates'
+import { quality } from '../lib/score'
 import { update, useStore } from '../lib/store'
-import { KIND_LABEL, type CountryId, type MasterCv, type SectionId, type TemplateId } from '../lib/types'
+import { KIND_LABEL, type CountryId, type MasterCv, type SectionId } from '../lib/types'
 import { useSnap } from './Cvs'
 import { SkillsBox } from './Evidence'
+import { FixBar, LineFix, OtherFix, useFixer, type Fixer } from './Fixes'
+import { Templates } from './Templates'
 import { Preview, type Made } from './Preview'
 import { Field, Grow, IconBtn, Score, Tick, entryName, go, save, vouched } from './bits'
 
@@ -26,39 +29,39 @@ export function Desk({ cv, set, before = [], after = [], actions, company, title
   const tabs: [string, string][] = [...before.map(x => [x.key, x.label] as [string, string]), ...(isJob ? [] : [['check', 'Check'] as [string, string]]), ['write', 'Write'], ...after.map(x => [x.key, x.label] as [string, string]), ['design', 'Design'], ['preview', 'Preview']]
   const [tab, setTab] = useState(tabs[0][0]), [made, setMade] = useState<Made | null>(null)
   const r = useMemo(() => resolve(ws, cv), [ws, cv])
-  const q = quality(r, cv, ws.profile, made?.pages), d = isJob ? null : demandFor(cv.targetRole, cv.ads, snap, cv.skills), rd = d && readiness(r, d)
-  const jump = (f?: string) => { setTab('write'); if (f) setTimeout(() => { const el = document.getElementById('f-' + f); el?.scrollIntoView({ block: 'center' }); el?.querySelector('textarea')?.focus({ preventScroll: true }) }, 60) }
+  const q = useMemo(() => quality(r, cv, ws.profile, made?.pages), [r, cv, ws.profile, made?.pages]), fx = useFixer(cv, set, q), d = isJob ? null : demandFor(cv.targetRole, cv.ads, snap, cv.skills), rd = d && readiness(r, d)
   const download = async () => { const { makePdf, fileName } = await import('../lib/pdf'); save(await makePdf(r, cv), fileName(r, cv, company)) }
+  const word = async () => { const [{ cvDocx, toBlob }, { fileName }] = await Promise.all([import('../lib/word'), import('../lib/pdf')]); save(await toBlob(cvDocx(r, cv)), fileName(r, cv, company).replace(/pdf$/, 'docx')) }
   const mine = [...before, ...after].find(x => x.key === tab)
   return <main className="editor" data-tab={tab}>
     <div className="work">
-      <div className="top"><input className="title" aria-label={isJob ? 'Job title' : 'CV name'} value={title ?? cv.name} onChange={e => onTitle ? onTitle(e.target.value) : set({ name: e.target.value })} />{actions}<button className="main" onClick={download}>Download PDF</button></div>
+      <div className="top"><input className="title" aria-label={isJob ? 'Job title' : 'CV name'} value={title ?? cv.name} onChange={e => onTitle ? onTitle(e.target.value) : set({ name: e.target.value })} />{actions}<button onClick={word}>Get Word</button><button className="main" onClick={download}>Get PDF</button></div>
       <div className="tabs" role="tablist" aria-label="Edit this CV">{tabs.map(([t, l]) => <button key={t} role="tab" aria-selected={tab === t} className={t} onClick={() => setTab(t)}>{l}</button>)}</div>
       {!!made?.unread.length && tab !== 'check' && <p className="pencil">Screening software may not read: {made.unread.slice(0, 4).join(', ')}</p>}
-      {tab === 'check' && <Check {...{ cv, q, rd, made, set, jump, isJob }} />}
-      {tab === 'write' && <Write {...{ cv, set, fixes: q.fixes }} />}
-      {tab === 'design' && <Design {...{ cv, set, isJob }} />}
+      {tab === 'check' && <Check {...{ cv, q, rd, made, set, fx }} />}
+      {tab === 'write' && <><Write {...{ cv, set, fx, isJob }} />{isJob && <Rest fx={fx} q={q} />}</>}
+      {tab === 'design' && <Design {...{ cv, set, isJob, r }} />}
       {mine && <div>{mine.node}</div>}
     </div>
     <div className="see"><Preview r={r} cv={cv} onMade={setMade} /></div>
   </main>
 }
 
-function Check({ cv, q, rd, made, set, jump, isJob }: { isJob: boolean; cv: MasterCv; q: ReturnType<typeof quality>; rd: ReturnType<typeof readiness> | null; made: Made | null; set: (p: Partial<MasterCv>) => void; jump: (f?: string) => void }) {
+const others = (q: ReturnType<typeof quality>) => q.fixes.filter(f => !f.factId && !f.factIds?.length)
+const Rest = ({ fx, q }: { fx: Fixer; q: ReturnType<typeof quality> }) => others(q).length ? <section><h2>Also worth fixing</h2>{others(q).map(f => <OtherFix key={f.id + f.text} f={f} fx={fx} />)}</section> : null
+function Check({ cv, q, rd, made, set, fx }: { cv: MasterCv; q: ReturnType<typeof quality>; rd: ReturnType<typeof readiness> | null; made: Made | null; set: (p: Partial<MasterCv>) => void; fx: Fixer }) {
   const [all, setAll] = useState(false), c = COUNTRIES[cv.country]
-  const { ws } = useStore()
-  const text = (f: Fix) => { if (!f.factId) return ''; const b = cv.entries.flatMap(e => e.bullets).find(b => b.factId === f.factId); return b?.text ?? ws.entries.flatMap(e => e.facts).find(x => x.id === f.factId)?.text ?? '' }
-  const list = all ? q.fixes : q.fixes.slice(0, 6)
+  const must = others(q).filter(f => f.level === 'must'), rest = others(q).filter(f => f.level !== 'must')
+  const rows = [...must.map(f => <OtherFix key={f.id + f.text} f={f} fx={fx} />), ...fx.work.map(w => <LineFix key={w.factId} w={w} fx={fx} />), ...rest.map(f => <OtherFix key={f.id + f.text} f={f} fx={fx} />)]
   return <div>
-    <div className="pair big"><Score n={q.score} label="Quality" big />{!isJob && <Score n={rd?.score ?? null} label="Role readiness" big />}</div>
-    <section><h2>{q.fixes.length ? `${q.fixes.length} ${q.fixes.length === 1 ? 'thing' : 'things'} to fix` : 'Nothing left to fix'}</h2>
-      <ul className="fixes">{list.map(f => <li key={f.id} className={f.level}>
-        <button onClick={() => f.factId ? jump(f.factId) : f.area === 'complete' && /summary|skills/i.test(f.text) ? jump() : go(/job|date|education|gap|starts|months/i.test(f.text) ? 'evidence' : f.area === 'wording' || f.area === 'results' ? 'evidence' : 'settings')}><b>{f.text}</b>{text(f) && <q>{text(f)}</q>}{f.hint && <span>{f.hint}</span>}</button></li>)}</ul>
-      {q.fixes.length > 6 && <button className="quiet" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${q.fixes.length}`}</button>}
+    <div className="pair big"><Score n={q.score} label="Quality" big /><Score n={rd?.score ?? null} label="Role readiness" big /></div>
+    <section><h2>{rows.length ? `${rows.length} ${rows.length === 1 ? 'thing' : 'things'} to fix` : 'Nothing left to fix'}</h2><FixBar fx={fx} />
+      <div className="fixlist">{all ? rows : rows.slice(0, 6)}</div>
+      {rows.length > 6 && <button className="quiet" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${rows.length}`}</button>}
     </section>
     <section><h2>How quality adds up</h2><table className="sum"><tbody>{q.areas.map(a => <tr key={a.area}><th scope="row">{a.label}</th><td>{a.got} of {a.of}</td></tr>)}</tbody></table>
       <p className="small">This is vouch's own score. Employers' systems each work differently and don't share one.</p></section>
-    {!isJob && <section><h2>Role readiness{cv.targetRole ? ` for ${cv.targetRole}` : ''}</h2>
+    {<section><h2>Role readiness{cv.targetRole ? ` for ${cv.targetRole}` : ''}</h2>
       {rd ? <><p>Compared with {rd.demand.label}. A skill counts in full when a line shows it, and half when it's only listed.</p>
         {rd.demand.source === 'ads' && rd.demand.sample < 3 && <p className="pencil">Add a few more ads for a fair picture. Five to ten works well.</p>}
         <ul className="needs">{rd.needs.map(n => <NeedRow key={n.name} n={n} />)}</ul></>
@@ -77,10 +80,11 @@ function Ads({ cv, set }: { cv: MasterCv; set: (p: Partial<MasterCv>) => void })
     <button disabled={t.trim().length < 80} onClick={() => { set({ ads: [...cv.ads, t.trim().slice(0, 12000)] }); setT('') }}>Add this ad</button></details>
 }
 
-function Write({ cv, set, fixes }: { cv: MasterCv; set: (p: Partial<MasterCv>) => void; fixes: Fix[] }) {
+function Write({ cv, set, fx, isJob }: { cv: MasterCv; set: (p: Partial<MasterCv>) => void; fx: Fixer; isJob: boolean }) {
   const { ws } = useStore()
   const swap = <T,>(a: T[], i: number, j: number) => { const b = [...a]; [b[i], b[j]] = [b[j], b[i]]; return b }
   return <div>
+    {(isJob || fx.msg || fx.err) && <FixBar fx={fx} />}
     <Field label="Headline"><input value={cv.headline} onChange={e => set({ headline: e.target.value })} /></Field>
     <Field label="Summary" hint="Who you are, what you're best at, and one result that proves it."><Grow value={cv.summary} onChange={e => set({ summary: e.target.value })} /></Field>
     <Field label="Skills"><SkillsBox value={cv.skills} onChange={skills => set({ skills })} /></Field>
@@ -100,7 +104,7 @@ function Write({ cv, set, fixes }: { cv: MasterCv; set: (p: Partial<MasterCv>) =
                 {f.proof && <p className="proof">{f.proof}</p>}
                 {odd.length > 0 && <p className="hl">Not in your evidence: {odd.join(', ')}. Add it there if it's true.</p>}
                 {changed && <p className="re">Reworded for this CV <button className="quiet" onClick={() => { update(w => patchFact(w, f.id, { text: t })); upd(a => a.map(y => y.factId === f.id ? { factId: f.id } : y)) }}>Save to evidence</button><button className="quiet" onClick={() => upd(a => a.map(y => y.factId === f.id ? { factId: f.id } : y))}>Undo</button></p>}
-                {fixes.filter(x => x.factId === f.id).map(x => <p className="pencil" key={x.id}>{x.text}{x.hint && `. ${x.hint}`} {x.replace && <button className="quiet" onClick={() => upd(a => a.map(y => y.factId === f.id ? { factId: f.id, text: t.replaceAll(x.replace![0], x.replace![1]) } : y))}>Change it</button>}</p>)}
+                {fx.work.filter(w => w.factId === f.id).map(w => <LineFix key={w.factId} w={w} fx={fx} bare />)}
               </div>
               <div className="tools"><IconBtn i="up" label="Move up" disabled={!i} onClick={() => upd(a => swap(a, i, i - 1))} /><IconBtn i="down" label="Move down" disabled={i === used.length - 1} onClick={() => upd(a => swap(a, i, i + 1))} /><IconBtn i="x" label="Leave this line off" onClick={() => upd(a => a.filter(y => y.factId !== f.id))} /></div></div>
           })}
@@ -112,15 +116,13 @@ function Write({ cv, set, fixes }: { cv: MasterCv; set: (p: Partial<MasterCv>) =
   </div>
 }
 
-const INKS = [['#1d3fbb', 'Blue'], ['#111111', 'Black'], ['#0b5d57', 'Teal'], ['#7a1f3d', 'Wine'], ['#4a5568', 'Slate']]
-const T: Record<TemplateId, [string, string]> = { plain: ['Plain', 'Clean and quiet. Safe anywhere.'], classic: ['Classic', 'Serif and centred. Suits formal employers.'], compact: ['Compact', 'Fits more on a page.'] }
-function Design({ cv, set, isJob }: { isJob: boolean; cv: MasterCv; set: (p: Partial<MasterCv>) => void }) {
+function Design({ cv, set, isJob, r }: { isJob: boolean; r: ResolvedCv; cv: MasterCv; set: (p: Partial<MasterCv>) => void }) {
   const N: Record<SectionId, string> = { summary: 'Summary', skills: 'Skills', work: 'Experience', project: 'Projects', education: 'Education', certification: 'Certifications', languages: 'Languages' }
   const mv = (i: number, j: number) => { const s = [...cv.sections]; [s[i], s[j]] = [s[j], s[i]]; set({ sections: s }) }
   return <div>
     <div className="grid2">{!isJob && <Field label="Role you're aiming for"><input value={cv.targetRole} onChange={e => set({ targetRole: e.target.value })} /></Field>}
       <Field label="Country" hint={`${COUNTRIES[cv.country].paper === 'A4' ? 'A4' : 'US Letter'} paper`}><select value={cv.country} onChange={e => set({ country: e.target.value as CountryId })}>{Object.values(COUNTRIES).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field></div>
-    <fieldset><legend>Template</legend><div className="opts">{(Object.keys(T) as TemplateId[]).map(k => <label key={k} className="opt"><input type="radio" name="tpl" checked={cv.template === k} onChange={() => set({ template: k })} /><b className={'t-' + k}>{T[k][0]}</b><span>{T[k][1]}</span></label>)}</div></fieldset>
+    <Templates r={r} cv={cv} set={template => set({ template })} />
     <fieldset><legend>Colour</legend><div className="inks">{INKS.map(([v, n]) => <label key={v} title={n}><input type="radio" name="ink" aria-label={n} checked={cv.accent === v} onChange={() => set({ accent: v })} /><i style={{ background: v }} /></label>)}</div></fieldset>
     <Field label={`Text size: ${cv.size} pt`}><input type="range" min={9} max={12} step={0.5} value={cv.size} onChange={e => set({ size: +e.target.value })} /></Field>
     <fieldset><legend>Section order</legend>{cv.sections.map((s, i) => <div className="line" key={s}><p>{N[s]}</p><IconBtn i="up" label={`Move ${N[s]} up`} disabled={!i} onClick={() => mv(i, i - 1)} /><IconBtn i="down" label={`Move ${N[s]} down`} disabled={i === cv.sections.length - 1} onClick={() => mv(i, i + 1)} /></div>)}</fieldset>

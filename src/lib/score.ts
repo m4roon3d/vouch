@@ -4,7 +4,7 @@ import { allBullets, cvText, type ResolvedCv } from './resolve'
 import type { MasterCv, Profile } from './types'
 
 export type Area = 'results' | 'wording' | 'complete' | 'timeline' | 'country'
-export interface Fix { id: string; area: Area; level: 'must' | 'should'; text: string; hint?: string; factId?: string; replace?: [string, string] }
+export interface Fix { id: string; area: Area; level: 'must' | 'should'; text: string; hint?: string; factId?: string; replace?: [string, string]; field?: keyof Profile; entryId?: string; gap?: [string, string]; factIds?: string[]; act?: 'summary' | 'skills' | 'trim' | 'pages' | 'evidence' }
 export interface AreaScore { area: Area; label: string; got: number; of: number }
 export interface Quality { score: number; areas: AreaScore[]; fixes: Fix[] }
 
@@ -24,6 +24,8 @@ export const hasResult = (t: string) => NUM.test(t
 const words = (t: string) => t.split(/\s+/).filter(Boolean).length
 const AVOID = /\b(date of birth|d\.?o\.?b\.?|marital status|married|father'?s name|religion|gender\s*:)\b/i
 const IDS = /\b(aadhaar|aadhar|passport (no|number)|pan (no|number|card)|social security|ssn|tax file number|tfn)\b/i
+
+export const isAction = (w: string) => VERBS.has(w.toLowerCase())
 
 export function quality(r: ResolvedCv, cv: MasterCv, profile: Profile, pages?: number, now = new Date()): Quality {
   const fixes: Fix[] = []
@@ -55,46 +57,46 @@ export function quality(r: ResolvedCv, cv: MasterCv, profile: Profile, pages?: n
     w += Math.max(0, v)
   }
   const over = [...first].filter(([f, n]) => n >= 4 && f.length > 2 && n / bullets.length > 0.2)
-  for (const [f, n] of over) add('wording', 'should', `${n} bullets start with "${f[0].toUpperCase() + f.slice(1)}"`, { hint: 'Vary the opening words.' })
+  for (const [f, n] of over) add('wording', 'should', `${n} bullets start with "${f[0].toUpperCase() + f.slice(1)}"`, { hint: 'Vary the opening words.', factIds: bullets.filter(b => b.text.toLowerCase().startsWith(f)).slice(Math.max(1, Math.min(3, Math.floor(bullets.length * 0.2)))).map(b => b.factId) })
   const wording = bullets.length ? Math.max(0, w / bullets.length - over.length * 0.05) : 0
 
   // Completeness
   let got = 0, of = 0
-  const need = (ok: boolean, weight: number, level: Fix['level'], text: string, hint?: string) => { of += weight; if (ok) got += weight; else add('complete', level, text, { hint }) }
-  need(!!profile.name, 3, 'must', 'Add your name.')
-  need(!!profile.email, 3, 'must', 'Add an email address.')
-  need(!!profile.phone, 2, 'must', 'Add a phone number with the country code.')
-  need(!!profile.location, 1, 'should', 'Add your city and country.')
-  need(profile.links.some(l => /linkedin/i.test(l)), 1, 'should', 'Add your LinkedIn link.')
+  const need = (ok: boolean, weight: number, level: Fix['level'], text: string, x: Partial<Fix> = {}) => { of += weight; if (ok) got += weight; else add('complete', level, text, x) }
+  need(!!profile.name, 3, 'must', 'Add your name.', { field: 'name' })
+  need(!!profile.email, 3, 'must', 'Add an email address.', { field: 'email' })
+  need(!!profile.phone, 2, 'must', 'Add a phone number with the country code.', { field: 'phone' })
+  need(!!profile.location, 1, 'should', 'Add your city and country.', { field: 'location' })
+  need(profile.links.some(l => /linkedin/i.test(l)), 1, 'should', 'Add your LinkedIn link.', { field: 'links' })
   const sw = words(cv.summary)
-  need(sw >= 20 && sw <= 90, 3, sw ? 'should' : 'must', !sw ? 'Write a summary.' : sw < 20 ? 'The summary is very short.' : `The summary is ${sw} words long.`, 'Two to four lines: who you are, what you\'re best at, and one result that proves it.')
-  need(cv.skills.length >= 6, 2, 'should', 'List at least six skills.')
-  need(cv.skills.length <= 35, 1, 'should', `${cv.skills.length} skills is a lot to scan.`, 'Keep the ones you\'d be happy to be interviewed on.')
-  need(jobs.length > 0, 4, 'must', 'Add at least one job.')
-  need(r.blocks.some(b => b.id === 'education'), 1, 'should', 'Add your education.')
+  need(sw >= 20 && sw <= 90, 3, sw ? 'should' : 'must', !sw ? 'Write a summary.' : sw < 20 ? 'The summary is very short.' : `The summary is ${sw} words long.`, { act: 'summary', hint: 'Two to four lines: who you are, what you\'re best at, and one result that proves it.' })
+  need(cv.skills.length >= 6, 2, 'should', 'List at least six skills.', { act: 'skills' })
+  need(cv.skills.length <= 35, 1, 'should', `${cv.skills.length} skills is a lot to scan.`, { act: 'trim', hint: 'Keep the ones you\'d be happy to be interviewed on.' })
+  need(jobs.length > 0, 4, 'must', 'Add at least one job.', { act: 'evidence' })
+  need(r.blocks.some(b => b.id === 'education'), 1, 'should', 'Add your education.', { act: 'evidence' })
 
   // Timeline
   let tl = 1
   for (const j of jobs) {
     const name = [j.entry.title, j.entry.org].filter(Boolean).join(', ') || 'A job'
-    if (!j.entry.start || !j.entry.end) { tl -= 0.34; add('timeline', 'must', `${name} has no ${!j.entry.start ? 'start' : 'end'} date.`) }
-    else if (monthNo(j.entry.start) > monthNo(j.entry.end, true, now)) { tl -= 0.34; add('timeline', 'must', `${name} ends before it starts.`) }
-    else if (cv.country === 'de' && (!j.entry.start.includes('-') || (j.entry.end !== 'present' && !j.entry.end.includes('-')))) { tl -= 0.1; add('timeline', 'should', `Add months to the dates for ${name}.`, { hint: 'German employers expect month and year.' }) }
+    if (!j.entry.start || !j.entry.end) { tl -= 0.34; add('timeline', 'must', `${name} has no ${!j.entry.start ? 'start' : 'end'} date.`, { entryId: j.entry.id }) }
+    else if (monthNo(j.entry.start) > monthNo(j.entry.end, true, now)) { tl -= 0.34; add('timeline', 'must', `${name} ends before it starts.`, { entryId: j.entry.id }) }
+    else if (cv.country === 'de' && (!j.entry.start.includes('-') || (j.entry.end !== 'present' && !j.entry.end.includes('-')))) { tl -= 0.1; add('timeline', 'should', `Add months to the dates for ${name}.`, { entryId: j.entry.id, hint: 'German employers expect month and year.' }) }
   }
   const spans = r.blocks.flatMap(b => 'entries' in b && b.id !== 'certification' ? b.entries.map(e => e.entry) : []).filter(e => e.start && e.end)
     .map(e => ({ s: monthNo(e.start), e: monthNo(e.end, true, now), end: e.end, start: e.start })).sort((a, b) => a.s - b.s)
   let far = spans[0]
   for (const s of spans.slice(1)) {
-    if (far && s.s - far.e > 7) { tl -= 0.2; add('timeline', 'should', `Gap from ${show(far.end)} to ${show(s.start)}.`, { hint: 'A short honest line is enough, such as "Career break" or "Full-time study". Add it as an entry.' }) }
+    if (far && s.s - far.e > 7) { tl -= 0.2; add('timeline', 'should', `Gap from ${show(far.end)} to ${show(s.start)}.`, { hint: 'A short honest line is enough, such as "Career break" or "Full-time study". It goes into your evidence as an entry.', gap: [far.end, s.start] }) }
     if (!far || s.e > far.e) far = s
   }
 
   // Country
   let ct = 1; const text = cvText(r)
-  if (pages && pages > c.pages[1]) { ct -= 0.35; add('country', 'should', `${pages} pages is long for ${c.name}.`, { hint: `Aim for ${c.pages[1]} at most. Trim the oldest jobs first.` }) }
-  for (const wnt of c.wants) if (!String(profile[wnt.field] ?? '').trim()) { ct -= 0.3; add('country', 'should', `Add your ${wnt.label}.`, { hint: wnt.why }) }
-  if (IDS.test(text)) { ct -= 0.6; add('country', 'must', 'Remove ID numbers such as Aadhaar, PAN or passport.') }
-  if (c.avoid && AVOID.test(text)) { ct -= 0.5; add('country', 'must', `Leave out personal details such as date of birth or marital status for ${c.name}.`) }
+  if (pages && pages > c.pages[1]) { ct -= 0.35; add('country', 'should', `${pages} pages is long for ${c.name}.`, { hint: `Aim for ${c.pages[1]} at most. Trim the oldest jobs first.`, act: 'pages' }) }
+  for (const wnt of c.wants) if (!String(profile[wnt.field] ?? '').trim()) { ct -= 0.3; add('country', 'should', `Add your ${wnt.label}.`, { hint: wnt.why, field: wnt.field as keyof Profile }) }
+  if (IDS.test(text)) { ct -= 0.6; add('country', 'must', 'Remove ID numbers such as Aadhaar, PAN or passport.', { factId: bullets.find(b => IDS.test(b.text))?.factId }) }
+  if (c.avoid && AVOID.test(text)) { ct -= 0.5; add('country', 'must', `Leave out personal details such as date of birth or marital status for ${c.name}.`, { factId: bullets.find(b => AVOID.test(b.text))?.factId }) }
   if (c.spelling) {
     const seen = spellingSlips(text, c.spelling)
     for (const [bad, ok] of seen.slice(0, 6)) add('country', 'should', `"${bad}" is spelt "${ok}" in ${c.name}.`, { replace: [bad, ok], factId: bullets.find(b => b.text.includes(bad))?.factId })

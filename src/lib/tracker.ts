@@ -63,11 +63,13 @@ export function toKith(jobs: Job[], score: (j: Job) => number | null, now = new 
   }
   return { json: JSON.stringify(out), people }
 }
-/** Names, roles and companies out of a Kith backup. Emails, phone numbers and notes are left behind. */
-export function fromKith(text: string): Known[] | null {
+/** What Kith's "Send to vouch" link carries: cards that moved, and who is known at the companies on the board. */
+export function readKith(raw: string): { moves: { id: string; stage: Stage }[]; people: Known[] } | null {
   try {
-    const x = JSON.parse(text), list = Array.isArray(x) ? x : x?.records; if (!Array.isArray(list)) return null
-    return list.filter(o => o?.kind === 'contact' && typeof o.name === 'string' && typeof o.company === 'string' && o.company.trim()).slice(0, 5000).map(o => ({ name: cut(o.name, 80), role: cut(o.role, 80), company: cut(o.company, 80) }))
+    const d = JSON.parse(decodeURIComponent(raw)); if (!d || typeof d !== 'object') return null
+    const arr = (x: unknown): any[] => Array.isArray(x) ? x : []
+    return { moves: arr(d.moves).filter(m => typeof m?.id === 'string' && STAGES.includes(m.stage)).slice(0, 500).map(m => ({ id: slug(m.id), stage: m.stage })),
+      people: arr(d.people).filter(p => typeof p?.name === 'string' && typeof p.company === 'string' && p.name.trim() && p.company.trim()).slice(0, 500).map(p => ({ name: cut(p.name, 80), role: cut(p.role, 80), company: cut(p.company, 80) })) }
   } catch { return null }
 }
 const firm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\b(pvt|private|ltd|limited|inc|llc|llp|plc|gmbh|corp|corporation|company|co|group|technologies|india)\b/g, ' ').replace(/\s+/g, ' ').trim()

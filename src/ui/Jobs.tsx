@@ -4,10 +4,11 @@ import { apply, match, newJob, readAd, stamp, suggest, type Match, type NeedStat
 import { resolve, type ResolvedCv } from '../lib/resolve'
 import { getWs, update, useStore } from '../lib/store'
 import type { Change, Job, MasterCv, Stage, Workspace } from '../lib/types'
-import { ago, bookmarklet, dayOf, due, fromKith, knownAt, move, plusDays, readDraft, since, STAGE, STAGES, toKith } from '../lib/tracker'
+import { ago, bookmarklet, dayOf, due, knownAt, readKith, move, plusDays, readDraft, since, STAGE, STAGES, toKith } from '../lib/tracker'
 import { newMaster } from '../lib/resolve'
 import { personName } from '../lib/store'
 import { Desk, Missing } from './Editor'
+import { Prep } from './Prep'
 import { Field, Grow, IconBtn, Score, Tick, entryName, go, save } from './bits'
 
 const day = (s: string) => new Date(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -41,19 +42,31 @@ function Row({ j, ws }: { j: Job; ws: Workspace }) {
     {n > 0 && j.stage === 'saved' && <p className="small">{n} {n === 1 ? 'change' : 'changes'} to review</p>}
     <StagePick j={j} /></article>
 }
+const KITH = 'https://claude.ai/artifact/N48k5wGe9jFxkACmgwStxb'
 function Kith() {
-  const { ws } = useStore(), [msg, setMsg] = useState(''), [text, setText] = useState(''), [show, setShow] = useState('')
-  const load = (t: string) => { const k = fromKith(t); if (!k) { setMsg('That isn\'t a Kith backup.'); return } update(w => ({ ...w, known: k })); setText(''); setMsg(`${k.length} ${k.length === 1 ? 'person' : 'people'} with a company loaded.`) }
-  return <details className="sheet kith"><summary><b>Kith</b><span>Share your board, and see who you know</span></summary>
-    <h3>Send jobs to Kith</h3><p>Copy your jobs, then in Kith open Contacts, tap <b>Restore</b> and paste. They land on a board called "Job hunt (vouch)". Doing it again updates the same cards, so change stages here rather than there.</p>
-    <div className="acts"><button className="main" onClick={async () => { const out = toKith(ws.jobs, j => scoreOf(ws, j)); setShow('')
+  const { ws, link } = useStore(), [msg, setMsg] = useState(''), [show, setShow] = useState('')
+  return <details className="sheet kith"><summary><b>Kith and Claude</b><span>{link ? 'Reading your jobs from Google Drive' : 'Needs Google Drive'}</span></summary>
+    {link ? <p>Kith reads your jobs from the file vouch keeps in Google Drive, so there's nothing to copy. Open Kith and go to <b>Pipelines</b>. Move a card there and tap <b>Send to vouch</b> to bring the change back, along with who you know at each company.</p>
+      : <p><a href="#/settings">Save this profile to Google Drive</a> and Kith can read your jobs by itself.</p>}
+    <p>Claude can read the same file. Try asking it "Which of my vouch jobs need a follow-up this week?"</p>
+    <div className="acts"><a className="btn main" href={KITH} target="_blank" rel="noopener noreferrer">Open Kith</a></div>
+    {ws.known.length > 0 && <p>{ws.known.length} {ws.known.length === 1 ? 'person' : 'people'} from Kith loaded. <button className="quiet" onClick={() => update(w => ({ ...w, known: [] }))}>Remove them</button></p>}
+    <details className="spare"><summary>Not using Google Drive?</summary><p>Copy your jobs, then in Kith open Contacts, tap <b>Restore</b> and paste.</p><div className="acts"><button onClick={async () => { const out = toKith(ws.jobs, j => scoreOf(ws, j)); setShow('')
       try { await navigator.clipboard.writeText(out.json); setMsg('Copied. Now paste it into Kith\'s Restore box.') } catch { setShow(out.json); setMsg('Copying was blocked, so select the text below and copy it.') }
-      update(w => ({ ...w, jobs: w.jobs.map(j => out.people.includes(j.id) ? { ...j, inKith: true } : j) })) }}>Copy jobs for Kith</button><a className="btn" href="https://claude.ai/artifact/N48k5wGe9jFxkACmgwStxb" target="_blank" rel="noopener noreferrer">Open Kith</a></div>
-    {show && <textarea readOnly rows={4} value={show} aria-label="Jobs for Kith" onFocus={e => e.target.select()} />}
-    <h3>See who you know</h3><p>Load a Kith backup and vouch will point out people at the companies you apply to. It keeps only names, roles and companies.{ws.known.length > 0 && ` ${ws.known.length} loaded now.`}</p>
-    <Field label="Paste a Kith backup"><textarea rows={3} value={text} onChange={e => setText(e.target.value)} /></Field>
-    <div className="acts"><button disabled={!text.trim()} onClick={() => load(text)}>Load people</button><label className="btn">Choose a backup file<input type="file" accept=".json,application/json,text/plain" onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) load(await f.text()) }} /></label>{ws.known.length > 0 && <button className="quiet" onClick={() => { update(w => ({ ...w, known: [] })); setMsg('Removed.') }}>Remove them</button>}</div>
-    {msg && <p role="status">{msg}</p>}</details>
+      update(w => ({ ...w, jobs: w.jobs.map(j => out.people.includes(j.id) ? { ...j, inKith: true } : j) })) }}>Copy jobs for Kith</button></div>
+      {show && <textarea readOnly rows={4} value={show} aria-label="Jobs for Kith" onFocus={e => e.target.select()} />}{msg && <p role="status">{msg}</p>}</details></details>
+}
+/** Changes sent over from Kith. Like any link they're only shown, never applied, until the person presses the button. */
+export function FromKith({ raw }: { raw: string }) {
+  const s = useStore(), d = useMemo(() => readKith(raw), [raw]), who = personName(s.people.find(p => p.id === s.active))
+  const moves = (d?.moves ?? []).flatMap(m => { const j = s.ws.jobs.find(x => x.id.replace(/[^A-Za-z0-9_-]/g, '') === m.id); return j && j.stage !== m.stage ? [{ j, stage: m.stage }] : [] }), fresh = (d?.people ?? []).filter(p => !s.ws.known.some(k => k.name === p.name && k.company === p.company))
+  const [done, setDone] = useState(false)
+  if (done) return <main className="page narrow"><h1>vouch is up to date</h1><div className="acts"><button className="main" onClick={() => go('jobs')}>See your jobs</button></div></main>
+  if (!d || (!moves.length && !fresh.length)) return <main className="page narrow"><h1>{d ? 'Nothing new from Kith' : 'That link didn\'t work'}</h1><p>{d ? `${who}'s profile already has all of this. If you expected changes, switch to the right profile at the top.` : 'Go back to Kith and tap Send to vouch again.'}</p><div className="acts"><button className="main" onClick={() => go('jobs')}>See your jobs</button></div></main>
+  return <main className="page narrow"><h1>Update vouch from Kith?</h1><p>This goes into {who}'s profile. Nothing changes until you press the button.</p>
+    {moves.length > 0 && <section className="sheet"><h2>{moves.length} {moves.length === 1 ? 'job' : 'jobs'} moved</h2><ul className="plain">{moves.map(m => <li key={m.j.id}><b>{[m.j.title, m.j.company].filter(Boolean).join(', ')}</b>: {STAGE[m.j.stage]} to {STAGE[m.stage]}</li>)}</ul></section>}
+    {fresh.length > 0 && <section className="sheet"><h2>{fresh.length} {fresh.length === 1 ? 'person' : 'people'} you know</h2><ul className="plain">{fresh.map((p, i) => <li key={i}>{[p.name, p.role, p.company].filter(Boolean).join(', ')}</li>)}</ul></section>}
+    <div className="acts"><button className="main" onClick={() => { update(w => ({ ...w, known: [...w.known, ...fresh], jobs: w.jobs.map(j => { const m = moves.find(x => x.j.id === j.id); return m ? move(w, j, m.stage) : j }) })); setDone(true) }}>Update vouch</button><button onClick={() => go('jobs')}>Not now</button></div></main>
 }
 /** Ways to get a job into vouch without copying and pasting. */
 export function Saving() {
@@ -100,7 +113,7 @@ export function JobDesk({ id }: { id: string }) {
   if (!j) return <Missing what="job" />
   const m = match(ws, resolve(ws, j.cv), j)
   return <Desk cv={j.cv} company={j.company} title={j.title} onTitle={title => patch(id, { title })} set={p => patch(id, x => ({ cv: { ...x.cv, ...p, updatedAt: new Date().toISOString() } }))}
-    before={[{ key: 'match', label: 'Match', node: <MatchTab j={j} m={m} /> }, { key: 'track', label: 'Track', node: <Track j={j} /> }]} after={[{ key: 'letter', label: 'Letter', node: <Letter j={j} /> }]} />
+    before={[{ key: 'match', label: 'Match', node: <MatchTab j={j} m={m} /> }, { key: 'track', label: 'Track', node: <Track j={j} /> }]} after={[{ key: 'letter', label: 'Letter', node: <Letter j={j} /> }, { key: 'prep', label: 'Prep', node: <Prep j={j} /> }]} />
 }
 
 const STATE: Record<NeedState, string> = { proven: 'Shown', listed: 'Only listed', evidence: 'In your evidence', missing: 'Missing' }
@@ -199,6 +212,6 @@ function Letter({ j }: { j: Job }) {
     {msg && <p role="status">{msg}</p>}{err && <p className="pencil" role="alert">{err}</p>}
     <Field label="Cover letter" hint={n ? `${n} words. Under 300 is plenty.` : undefined}><Grow rows={12} value={j.letter} onChange={e => patch(j.id, { letter: e.target.value })} /></Field>
     {odd.length > 0 && <p className="hl">Not in your evidence: {odd.join(', ')}. Fine if it describes the employer. Change it if it's about you.</p>}
-    {j.letter && <div className="acts"><button onClick={async () => { try { await navigator.clipboard.writeText(j.letter); setMsg('Letter copied.') } catch { setErr('Copying was blocked. Select the text and copy it.') } }}>Copy letter</button></div>}
+    {j.letter && <div className="acts"><button onClick={async () => { try { await navigator.clipboard.writeText(j.letter); setMsg('Letter copied.') } catch { setErr('Copying was blocked. Select the text and copy it.') } }}>Copy letter</button><button onClick={async () => { const [{ letterDocx, toBlob }, { fileName }] = await Promise.all([import('../lib/word'), import('../lib/pdf')]); const r = resolve(ws, j.cv); save(await toBlob(letterDocx(r, j.cv, j.letter)), fileName(r, j.cv, `${j.company} letter`.trim()).replace(/ (CV|Resume|Lebenslauf)?\.pdf$/i, '.docx')) }}>Download as Word</button></div>}
   </div>
 }

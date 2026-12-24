@@ -4,7 +4,7 @@ import { parseCv } from './parse'
 import { newMaster, resolve } from './resolve'
 import { SAMPLE } from './sample'
 import { readWorkspace } from './store'
-import { bookmarklet, due, fromKith, fromShare, knownAt, move, plusDays, readDraft, toKith } from './tracker'
+import { bookmarklet, due, fromShare, knownAt, move, plusDays, readDraft, readKith, toKith } from './tracker'
 import { emptyWorkspace, type Workspace } from './types'
 
 const p = parseCv(SAMPLE), ws: Workspace = { ...emptyWorkspace(), profile: p.profile, entries: p.entries, skills: p.skills }; ws.masters = [newMaster(ws, { targetRole: 'Data Engineer' })]
@@ -41,7 +41,7 @@ describe('Kith', () => {
     expect(JSON.parse(go({ ...j, inKith: true }).json).map((x: any) => x.kind)).toEqual(['board', 'card'])
   })
   it('takes only name, role and company, and matches companies loosely', () => {
-    const k = fromKith(JSON.stringify([{ kind: 'contact', name: 'Asha', role: 'CTO', company: 'Acme Freight', email: 'secret@x.co', phone: '1' }, { kind: 'note', text: 'x' }, { kind: 'contact', name: 'No firm', company: '' }]))!
-    expect(k).toEqual([{ name: 'Asha', role: 'CTO', company: 'Acme Freight' }]); expect(knownAt(k, 'Acme Freight Pvt Ltd')).toHaveLength(1); expect(knownAt(k, 'Acme Foods')).toHaveLength(0); expect(fromKith('hi')).toBeNull()
+    const k = readKith(encodeURIComponent(JSON.stringify({ people: [{ name: 'Asha', role: 'CTO', company: 'Acme Freight', email: 'x@y.z' }, { name: 'No firm', company: '' }], moves: [{ id: 'j1', stage: 'offer' }, { id: 'j2', stage: 'hacked' }, 5] })))!.people
+    expect(k).toEqual([{ name: 'Asha', role: 'CTO', company: 'Acme Freight' }]); expect(knownAt(k, 'Acme Freight Pvt Ltd')).toHaveLength(1); expect(knownAt(k, 'Acme Foods')).toHaveLength(0); expect(readKith('hi')).toBeNull()
   })
 })
