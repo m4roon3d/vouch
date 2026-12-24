@@ -8,6 +8,9 @@
 - The Gemini key never leaves the browser except to Google's Gemini API: not in backups, Drive or logs. Never send names, contact details, employers or proof notes.
 - AI output is only ever a suggestion. Rewordings that add numbers, skills or leadership claims are dropped in `src/lib/ai.ts`.
 - When a sync conflict is settled, keep both versions.
+- Three themes share one stylesheet and one structure (`src/ui/style.css`, `src/lib/theme.ts`). Check every new screen in all three, on phone and desktop.
+- Jobs arriving by link (`#/save/...`), share or bookmark are untrusted: clean them in `readDraft()` and never save without a button press.
+- Tracker stages match Kith's Job hunt board, in the same order. shoreless.dev links to `#/save/` with title, company, url, place and stack; keep that working.
 - If the shape of `Workspace` changes, keep `readWorkspace()` able to load older data.
 
 ## Ship

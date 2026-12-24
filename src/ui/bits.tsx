@@ -60,5 +60,4 @@ export const entryName = (e: Entry) => [e.title, e.org].filter(Boolean).join(', 
 export function save(blob: Blob, name: string) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000)
 }
-export const Score = ({ n, label }: { n: number | null; label: string }) =>
-  <div className="score" role="group" aria-label={`${label}: ${n ?? 'not scored yet'}`}><b>{n ?? '–'}</b><span>{label}</span><i aria-hidden style={{ ['--v' as string]: (n ?? 0) + '%' }} /></div>
+export { Score } from './art'

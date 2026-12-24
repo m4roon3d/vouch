@@ -96,7 +96,8 @@ export function apply(cv: MasterCv, c: Change, undo = false): MasterCv {
     case 'bullet': return onEntry(cv, c.entryId, b => b.map(x => x.factId === c.factId ? { factId: c.factId, text: undo ? c.before : c.after } : x))
   }
 }
-export function newJob(ws: Workspace, master: MasterCv, j: Pick<Job, 'title' | 'company' | 'url' | 'ad' | 'needs' | 'years' | 'readBy'>): Job {
+export function newJob(ws: Workspace, master: MasterCv, j: Pick<Job, 'title' | 'company' | 'url' | 'ad' | 'needs' | 'years' | 'readBy'> & { place?: string }): Job {
   const cv: MasterCv = { ...structuredClone(master), id: uid(), name: j.title || 'Job', ads: [] }
-  return { ...j, id: uid(), cv, masterId: master.id, masterStamp: stamp(ws, master), before: match(ws, resolve(ws, master), j).score, changes: suggest(ws, j, cv), letter: '', createdAt: new Date().toISOString() }
+  const at = new Date().toISOString()
+  return { ...j, place: j.place ?? '', stage: 'saved', log: [{ stage: 'saved', at }], followUp: '', notes: '', contact: { name: '', role: '', email: '' }, id: uid(), cv, masterId: master.id, masterStamp: stamp(ws, master), before: match(ws, resolve(ws, master), j).score, changes: suggest(ws, j, cv), letter: '', createdAt: at }
 }

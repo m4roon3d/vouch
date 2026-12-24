@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import * as drive from './drive'
-import { DEFAULT_SECTIONS, emptyProfile, emptyWorkspace, uid, type Job, type MasterCv, type Workspace } from './types'
+import { DEFAULT_SECTIONS, emptyProfile, emptyWorkspace, uid, type Job, type Known, type MasterCv, type Stage, type Workspace } from './types'
+import { STAGES } from './tracker'
 
 /** Everything is saved on this device first. Google Drive, when connected, is a second copy that other devices can open. */
 export interface Person { id: string; name: string }
@@ -27,11 +28,18 @@ export function readWorkspace(x: unknown): Workspace | null {
       skills: arr<string>(w.skills).map(String),
       entries: w.entries.map(e => ({ ...e, title: str(e.title), org: str(e.org), location: str(e.location), start: str(e.start), end: str(e.end), facts: (e.facts ?? []).map(f => ({ id: String(f.id), text: str(f.text), proof: str(f.proof) })) })),
       masters: w.masters.map(readCv),
-      jobs: arr<Job>(w.jobs).map(j => ({ ...j, title: str(j.title), company: str(j.company), url: str(j.url), ad: str(j.ad), needs: arr(j.needs), changes: arr(j.changes), letter: str(j.letter), cv: readCv(j.cv) })),
+      jobs: arr<Job>(w.jobs).map(j => ({ ...j, title: str(j.title), company: str(j.company), url: str(j.url), ad: str(j.ad), needs: arr(j.needs), changes: arr(j.changes), letter: str(j.letter), cv: readCv(j.cv), ...track(j) })),
+      known: arr<Known>(w.known).map(k => ({ name: str(k.name), role: str(k.role), company: str(k.company) })),
     }
   } catch { return null }
 }
-export const hasContent = (w: Workspace | null) => !!w && (w.entries.length > 0 || w.masters.length > 0)
+/** Jobs saved before the tracker existed get a stage from whether they were marked as sent. */
+function track(j: Job): Pick<Job, 'stage' | 'log' | 'followUp' | 'notes' | 'place' | 'contact'> {
+  const stage: Stage = (STAGES as string[]).includes(j.stage) ? j.stage : j.sent ? 'applied' : 'saved'
+  const log = arr<Job['log'][0]>(j.log)
+  return { stage, log: log.length ? log : [{ stage: 'saved', at: str(j.createdAt) }, ...(j.sent ? [{ stage: 'applied' as Stage, at: str(j.sent.at) }] : [])], followUp: str(j.followUp), notes: str(j.notes), place: str(j.place), contact: { name: str(j.contact?.name), role: str(j.contact?.role), email: str(j.contact?.email) } }
+}
+export const hasContent = (w: Workspace | null) => !!w && (w.entries.length > 0 || w.masters.length > 0 || w.jobs.length > 0)
 
 let st: State = { people: [], active: '', ws: emptyWorkspace(), blocked: false, link: null, sync: 'none', problem: '' }
 const subs = new Set<() => void>()

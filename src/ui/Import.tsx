@@ -7,6 +7,8 @@ import { newMaster } from '../lib/resolve'
 import { SAMPLE } from '../lib/sample'
 import { getWs, update } from '../lib/store'
 import { KIND_LABEL, type CountryId, type EntryKind } from '../lib/types'
+import { CLIENT_ID } from '../lib/drive'
+import { Welcome } from './Welcome'
 import { EntryFields, Field, Grow, IconBtn, entryName, go } from './bits'
 
 export function Import({ first }: { first?: boolean }) {
@@ -55,15 +57,12 @@ export function Import({ first }: { first?: boolean }) {
       }}>{make ? 'Save and create master CV' : 'Add to evidence'}</button><button onClick={() => setP(null)}>Start over</button></div>
     </main>
   }
-  return <main className="page narrow">
-    <h1>{first ? 'A CV you can back up, line by line.' : 'Import a CV'}</h1>
-    <p className="lede">{first ? 'Start with the CV you have. vouch splits it into evidence, scores it, and shows what to fix. The file is read on this device.' : 'New jobs and lines are added to your evidence. Anything already there is left alone.'}</p>
+  const tools = <>
     <label className={'drop' + (over ? ' over' : '')} onDragOver={e => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={e => { e.preventDefault(); setOver(false); void file(e.dataTransfer.files[0]) }}>
       <input type="file" accept=".pdf,.docx,.txt,.md" onChange={e => { void file(e.target.files?.[0]); e.target.value = '' }} />
-      <b>{busy ? 'Reading…' : 'Choose your CV'}</b><span>PDF, Word (.docx) or text</span></label>
+      <b>{busy ? 'Reading…' : 'Choose your CV'}</b><span>PDF, Word (.docx) or text. It's read on this device.</span></label>
     {err && <p className="pencil" role="alert">{err}</p>}
-    <Field label="Or paste the text"><textarea rows={5} value={text} onChange={e => setText(e.target.value)} /></Field>
-    <div className="acts"><button className="main" disabled={text.trim().length < 40} onClick={() => read(text)}>Read this text</button>
-      {first && <><button onClick={() => read(SAMPLE)}>Try an example CV</button><a href="#/evidence">Start from nothing</a></>}</div>
-  </main>
+    <details className="spare"><summary>Paste the text instead</summary><Field label="CV text"><textarea rows={5} value={text} onChange={e => setText(e.target.value)} /></Field><button disabled={text.trim().length < 40} onClick={() => read(text)}>Read this text</button></details>
+    {first && <div className="acts"><button onClick={() => read(SAMPLE)}>Try an example CV</button><a href="#/evidence">Start from nothing</a>{CLIENT_ID && <a href="#/settings">Open from Google Drive</a>}</div>}</>
+  return first ? <Welcome>{tools}</Welcome> : <main className="page narrow"><h1>Import a CV</h1><p className="lede">New jobs and lines are added to your evidence. Anything already there is left alone.</p>{tools}</main>
 }

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { applyTheme } from '../lib/theme'
 import { hasContent, relink, settle, unlink, useStore } from '../lib/store'
 import { useRoute } from './bits'
 import { Import } from './Import'
@@ -13,9 +14,10 @@ const Mark = () => <a className="mark" href="#/" aria-label="vouch, home">vouch<
 
 export function App() {
   const s = useStore(), r = useRoute(), [err, setErr] = useState('')
+  useEffect(applyTheme, [s.active])
   const page = r[0] ?? '', has = hasContent(s.ws)
-  const at = ['evidence', 'strengthen', 'import'].includes(page) ? 'evidence' : page === 'settings' ? 'settings' : page === 'jobs' || page === 'job' ? 'jobs' : 'cvs'
-  const body = page === 'cv' && r[1] ? <Editor key={r[1]} id={r[1]} /> : page === 'jobs' ? <Jobs /> : page === 'job' && r[1] === 'new' ? <NewJob from={r[2]} /> : page === 'job' && r[1] ? <JobDesk key={r[1]} id={r[1]} />
+  const at = ['evidence', 'strengthen', 'import'].includes(page) ? 'evidence' : page === 'settings' ? 'settings' : ['jobs', 'job', 'save'].includes(page) ? 'jobs' : 'cvs'
+  const body = page === 'cv' && r[1] ? <Editor key={r[1]} id={r[1]} /> : page === 'jobs' ? <Jobs /> : page === 'job' && r[1] === 'new' ? <NewJob from={r[2]} /> : page === 'save' ? <NewJob key={r[1]} draft={r[1]} /> : page === 'job' && r[1] ? <JobDesk key={r[1]} id={r[1]} />
     : page === 'import' ? <Import /> : page === 'settings' ? <Settings /> : page === 'evidence' ? <Evidence /> : page === 'strengthen' ? <Strengthen /> : page === 'new' ? <NewCv /> : has ? <Cvs /> : <Import first />
   return <>
     <header className="bar"><Mark />
