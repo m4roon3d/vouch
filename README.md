@@ -29,11 +29,14 @@ npm run build     # static site in dist/
 npm run demand    # refresh the bundled shoreless.dev skill counts
 ```
 
+## Hosting
+Every push to `main` is tested, built and published to https://m4roon3d.github.io/vouch/ by `.github/workflows/pages.yml`.
+
 ## Switch on sign-in
 Without Supabase settings, everything is saved in the browser. To give each person a login:
 1. Create a Supabase project and run `supabase/schema.sql` in its SQL Editor.
 2. Add each person: `insert into public.allowed_emails (email) values ('someone@example.com');`
-3. In Authentication, turn on the Google provider and add the site's address to the redirect URLs.
-4. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_KEY` (the publishable key, never the secret one) where the site is built, then rebuild.
+3. In Authentication, turn on the Google provider and add `https://m4roon3d.github.io/vouch/` to the redirect URLs.
+4. In this repo: Settings > Secrets and variables > Actions > Variables, add `VITE_SUPABASE_URL` and `VITE_SUPABASE_KEY` (the publishable key, never the secret one). Then run the "Deploy to GitHub Pages" workflow.
 
 Database rules let each person reach only their own workspace, and only if their email is on the list. Anything saved in the browser beforehand can be moved into the account at first sign-in.

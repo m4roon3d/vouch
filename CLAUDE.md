@@ -7,6 +7,6 @@
 - If the shape of `Workspace` changes, keep `readWorkspace()` able to load older data.
 
 ## Ship
-target: static site (host not chosen yet)
+target: github-pages (https://m4roon3d.github.io/vouch/)
 merge: on-"Merge"
 checks: npm test && npm run build
