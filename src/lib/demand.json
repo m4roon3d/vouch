@@ -1,0 +1,112 @@
+{
+ "updated": 1798066619,
+ "roles": {
+  "Science": {
+   "n": 52,
+   "skills": {
+    "Spark": 17,
+    "Python": 48,
+    "SQL": 34,
+    "Databricks": 9,
+    "Airflow": 11,
+    "Kafka": 2,
+    "Redshift": 4,
+    "AWS Glue": 3,
+    "Scala": 4,
+    "Looker": 4,
+    "Hadoop": 6,
+    "Azure Data": 2,
+    "Power BI": 8,
+    "dbt": 7,
+    "Trino": 1,
+    "BigQuery": 4,
+    "Snowflake": 11,
+    "Tableau": 5,
+    "Talend/SSIS": 1
+   }
+  },
+  "Engineering": {
+   "n": 470,
+   "skills": {
+    "Snowflake": 129,
+    "Databricks": 164,
+    "dbt": 133,
+    "Spark": 213,
+    "Informatica": 25,
+    "Talend/SSIS": 39,
+    "Python": 247,
+    "SQL": 269,
+    "Looker": 26,
+    "Airflow": 136,
+    "Kafka": 66,
+    "BigQuery": 57,
+    "Power BI": 92,
+    "Fivetran": 19,
+    "Iceberg/Delta": 80,
+    "AWS Glue": 68,
+    "Scala": 52,
+    "Redshift": 70,
+    "Hadoop": 55,
+    "Tableau": 54,
+    "Azure Data": 94,
+    "Flink": 16,
+    "Trino": 10,
+    "ClickHouse": 6
+   }
+  },
+  "Architecture": {
+   "n": 91,
+   "skills": {
+    "Databricks": 51,
+    "Spark": 34,
+    "Scala": 7,
+    "SQL": 33,
+    "Snowflake": 31,
+    "Informatica": 5,
+    "Iceberg/Delta": 32,
+    "Azure Data": 28,
+    "Power BI": 13,
+    "Kafka": 21,
+    "Hadoop": 12,
+    "Python": 39,
+    "Airflow": 3,
+    "BigQuery": 13,
+    "AWS Glue": 5,
+    "ClickHouse": 11,
+    "Redshift": 10,
+    "Trino": 1,
+    "Tableau": 3,
+    "dbt": 6,
+    "Talend/SSIS": 3,
+    "Fivetran": 2,
+    "Looker": 1
+   }
+  },
+  "Analytics": {
+   "n": 85,
+   "skills": {
+    "Python": 48,
+    "SQL": 65,
+    "Databricks": 17,
+    "Snowflake": 9,
+    "Power BI": 53,
+    "Tableau": 26,
+    "Looker": 17,
+    "BigQuery": 12,
+    "Spark": 10,
+    "Scala": 1,
+    "Azure Data": 18,
+    "dbt": 11,
+    "Talend/SSIS": 9,
+    "Airflow": 4,
+    "Hadoop": 2,
+    "Fivetran": 1,
+    "Redshift": 1,
+    "Iceberg/Delta": 2,
+    "Informatica": 1,
+    "Flink": 1,
+    "AWS Glue": 1
+   }
+  }
+ }
+}
