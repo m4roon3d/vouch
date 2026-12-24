@@ -2,7 +2,7 @@ import { showRange } from './dates'
 import { notIn, unbacked } from './edit'
 import { resolve, cvText } from './resolve'
 import { hasAny } from './skills'
-import { uid, type Change, type Job, type JobNeed, type Workspace } from './types'
+import { uid, type Change, type Job, type Ask, type JobNeed, type MasterCv, type Workspace } from './types'
 import { COUNTRIES } from './countries'
 
 /** Your own Gemini key. It stays in this browser: never in a backup, never in Google Drive, sent only to Google's Gemini API. */
@@ -67,7 +67,7 @@ export async function aiReadAd(text: string): Promise<{ title: string; company: 
 }
 
 /** What Gemini sees: job titles, dates, lines, skills and summary. Not your name, contact details, employer field or proof notes. */
-export function brief(ws: Workspace, job: Job): { text: string; ids: Map<string, { entryId: string; factId: string }> } {
+export function brief(ws: Workspace, job: { cv: MasterCv }): { text: string; ids: Map<string, { entryId: string; factId: string }> } {
   const ids = new Map<string, { entryId: string; factId: string }>(), r = resolve(ws, job.cv); let n = 0
   const parts = r.blocks.map(b => 'entries' in b ? `${b.title}:\n` + b.entries.map(e => `- ${e.entry.title} (${showRange(e.entry.start, e.entry.end)})\n` + e.bullets.map(x => { const id = `L${++n}`; ids.set(id, { entryId: e.entry.id, factId: x.factId }); return `  [${id}] ${x.text}` }).join('\n')).join('\n')
     : 'skills' in b ? `Skills: ${b.skills.join(', ')}` : b.id === 'languages' ? '' : `${b.title}: ${b.text}`)
@@ -76,6 +76,7 @@ export function brief(ws: Workspace, job: Job): { text: string; ids: Map<string,
 const RULES = 'Use only facts stated in the CV. Never add, change, round or estimate a number. Never add a tool, skill, employer, qualification, team size, outcome or seniority the CV line does not state. If a requirement is not in the CV, leave it out; do not hint at it.'
 
 /** Rewordings to review. Any that add something the evidence lacks are thrown away before they are shown. */
+const digits = (t: string) => (t.match(/\d[\d,.]*\d|\d/g) ?? []).map(n => n.replace(/,/g, ''))
 export async function aiTailor(ws: Workspace, job: Job): Promise<{ changes: Change[]; dropped: number; cost: number }> {
   const { text, ids } = brief(ws, job), c = COUNTRIES[job.cv.country]
   const { data, cost } = await ask<{ summary?: string; lines?: { id?: string; text?: string; why?: string }[] }>(
@@ -83,7 +84,6 @@ export async function aiTailor(ws: Workspace, job: Job): Promise<{ changes: Chan
     `${ad(job.ad)}\n\nJob title: ${job.title}\nThey ask for: ${job.needs.map(n => n.name + (n.must ? '' : ' (nice to have)')).join(', ')}\n\n<cv>\n${text}\n</cv>\n\nReword up to 8 CV lines so their relevance to this job is easier to see, using the ad's own wording for things the line already says. Each must start with a past-tense action verb (present tense for a current job), run 8 to 28 words, and keep every number in the original. Leave good lines alone. Do not merge lines. "why" is one short plain sentence. Also write a 2 to 3 sentence summary for the top of the CV with no "I", built only from this CV. Use ${c.spelling === 'us' ? 'American' : 'British'} spelling. Avoid clichés such as "results-driven" or "passionate".`,
     { type: 'OBJECT', properties: { summary: S, lines: list({ type: 'OBJECT', properties: { id: S, text: S, why: S }, required: ['id', 'text', 'why'] }) }, required: ['summary', 'lines'] })
   const changes: Change[] = []; let dropped = 0; const used = new Set<string>()
-  const digits = (t: string) => (t.match(/\d[\d,.]*\d|\d/g) ?? []).map(n => n.replace(/,/g, ''))
   for (const l of data.lines ?? []) {
     const at = ids.get(String(l.id).replace(/[[\]]/g, '')), e = at && ws.entries.find(x => x.id === at.entryId), f = e?.facts.find(x => x.id === at!.factId)
     if (!at || !e || !f || used.has(at.factId) || typeof l.text !== 'string') continue
@@ -98,7 +98,7 @@ export async function aiTailor(ws: Workspace, job: Job): Promise<{ changes: Chan
   return { changes, dropped, cost }
 }
 /** Everything the person has said about themselves. The headline is left out: it's the job they want, not proof they've done it. */
-const source = (ws: Workspace, job: Job) => [cvText({ ...resolve(ws, job.cv), headline: '' }), ...ws.entries.flatMap(e => [e.title, e.org, ...e.facts.flatMap(f => [f.text, f.proof])]), ...ws.skills, ...ws.masters.map(m => m.summary)].join('\n')
+export const source = (ws: Workspace, job: { cv: MasterCv }) => [cvText({ ...resolve(ws, job.cv), headline: '' }), ...ws.entries.flatMap(e => [e.title, e.org, ...e.facts.flatMap(f => [f.text, f.proof])]), ...ws.skills, ...ws.masters.map(m => m.summary)].join('\n')
 /** Things a letter says that the evidence doesn't. Skills from the ad are allowed only as the employer's, so they're still shown for checking. */
 export const letterCheck = (ws: Workspace, job: Job) => job.letter ? notIn([job.title, job.company].filter(Boolean).reduce((t, x) => t.replaceAll(x, ' '), job.letter), source(ws, job), true) : []
 export async function aiLetter(ws: Workspace, job: Job): Promise<{ letter: string; cost: number }> {
@@ -109,4 +109,49 @@ export async function aiLetter(ws: Workspace, job: Job): Promise<{ letter: strin
     { type: 'OBJECT', properties: { letter: S }, required: ['letter'] })
   const t = String(data.letter ?? '').trim(); if (!t) throw new Error('Gemini sent an empty letter. Try again.')
   return { letter: `${t}\n\n${c.spelling === 'us' ? 'Sincerely' : 'Kind regards'},\n${ws.profile.name}`.trim(), cost }
+}
+
+/** `[how many reports]` marks a detail only the person can supply. */
+export const BLANK = /\[([^\]]{2,60})\]/g
+export const blanksIn = (t: string) => [...t.matchAll(BLANK)].map(m => m[1])
+const BLANKS = 'When a detail is missing, never guess it. Put a blank in square brackets that says what to fill in, such as [how many reports a week]. Use at most two blanks in a line.'
+export interface Suggestion { text: string; why: string; ai: boolean }
+
+/** Fixes for the lines and summary that lost points. A missing result comes back as a blank to fill in, never as a made-up number. */
+export async function aiFix(ws: Workspace, cv: MasterCv, want: { lines: { factId: string; problems: string[] }[]; summary: boolean; avoid?: Record<string, string> }): Promise<{ lines: Record<string, Suggestion>; summary?: Suggestion; dropped: number; cost: number }> {
+  const { text, ids } = brief(ws, { cv }), c = COUNTRIES[cv.country], byFact = new Map([...ids].map(([l, x]) => [x.factId, l]))
+  const jobs = want.lines.filter(l => byFact.has(l.factId)).slice(0, 25)
+  const { data, cost } = await ask<{ summary?: string; lines?: { id?: string; text?: string; why?: string }[] }>(
+    `You fix problems in CV lines without inventing anything. ${RULES} ${BLANKS}`,
+    `<cv>\n${text}\n</cv>\n\nRewrite each of these lines so every listed problem is gone:\n${jobs.map(l => `[${byFact.get(l.factId)}] ${l.problems.join('; ')}${want.avoid?.[l.factId] ? ` (write it differently from: ${want.avoid[l.factId]})` : ''}`).join('\n') || 'none'}\n\nRules for lines: 8 to 28 words, open with an action verb (past tense, or present tense for a current job), no "I" or "we", keep every number already there. If the problem is "No measurable result", keep the line's own facts and add one blank for a number the person could plausibly know. Vary the opening verbs. "why" is one short plain sentence on what you changed.\n\n${want.summary ? 'Also write "summary": 2 to 3 sentences, 30 to 60 words, for the top of the CV, with no "I" and no blanks, built only from this CV.' : 'Leave "summary" empty.'} Use ${c.spelling === 'us' ? 'American' : 'British'} spelling. Avoid clichés such as "results-driven".`,
+    { type: 'OBJECT', properties: { summary: S, lines: list({ type: 'OBJECT', properties: { id: S, text: S, why: S }, required: ['id', 'text', 'why'] }) }, required: ['summary', 'lines'] })
+  const lines: Record<string, Suggestion> = {}; let dropped = 0
+  for (const l of data.lines ?? []) {
+    const at = ids.get(String(l.id).replace(/[[\]]/g, '')), e = at && ws.entries.find(x => x.id === at.entryId), f = e?.facts.find(x => x.id === at!.factId)
+    if (!at || !e || !f || !jobs.some(j => j.factId === f.id) || typeof l.text !== 'string') continue
+    const now = cv.entries.find(x => x.entryId === e.id)?.bullets.find(b => b.factId === f.id)?.text ?? f.text, t = l.text.trim().replace(/\s+/g, ' ').replace(/^[•-]\s*/, ''), said = t.replace(BLANK, ' ')
+    if (!t || t === now) continue
+    if (unbacked(said, f, e, true).length || digits(now).some(n => !digits(said).includes(n)) || t.split(' ').length > 45 || blanksIn(t).length > 3) { dropped++; continue }
+    lines[f.id] = { text: t, why: String(l.why ?? '').slice(0, 200), ai: true }
+  }
+  const sum = want.summary ? String(data.summary ?? '').trim().replace(/\s+/g, ' ') : ''
+  if (sum && (notIn(sum, source(ws, { cv }), true).length || blanksIn(sum).length)) { dropped++; return { lines, dropped, cost } }
+  return { lines, summary: sum ? { text: sum, why: 'Written from what is already on this CV.', ai: true } : undefined, dropped, cost }
+}
+
+/** Likely questions, with answers drafted from the CV. An answer that claims something the evidence lacks is dropped; its question stays. */
+export async function aiPrep(ws: Workspace, job: Job): Promise<{ asks: Ask[]; dropped: number; cost: number }> {
+  const { text, ids } = brief(ws, job), src = source(ws, job), missing = job.needs.filter(n => !hasAny(src, [n.name, ...n.terms])).map(n => n.name)
+  const { data, cost } = await ask<{ questions?: { q?: string; why?: string; line?: string; answer?: string }[] }>(
+    `You prepare someone for a job interview. ${RULES} ${BLANKS} ${DATA}`,
+    `${ad(job.ad)}\n\nJob title: ${job.title}\n\n<cv>\n${text}\n</cv>\n\n${missing.length ? `The CV does not show: ${missing.join(', ')}.\n\n` : ''}Write the 10 questions this interviewer is most likely to ask: about 5 that dig into specific CV lines, 2 technical ones the ad points to, 2 about how the person works, and 1 or 2 about things the CV does not show. For each: "why" is one short sentence on what they want to find out; "line" is the CV line id it is about, or empty; "answer" is a spoken first-person answer of 60 to 110 words that says the situation, what was done and what came of it, using only the CV, with blanks for missing details. For something the CV does not show, the answer admits it plainly and points to the closest real experience.`,
+    { type: 'OBJECT', properties: { questions: list({ type: 'OBJECT', properties: { q: S, why: S, line: S, answer: S }, required: ['q', 'why', 'line', 'answer'] }) }, required: ['questions'] })
+  let dropped = 0; const low = missing.map(m => m.toLowerCase())
+  const asks = (data.questions ?? []).filter(x => typeof x.q === 'string' && x.q.trim().length > 8).slice(0, 12).map((x): Ask => {
+    const at = ids.get(String(x.line ?? '').replace(/[[\]]/g, '')), gap = !at && low.some(m => x.q!.toLowerCase().includes(m)); let draft = String(x.answer ?? '').trim()
+    const odd = notIn(draft.replace(BLANK, ' '), src, true).filter(w => !(gap && low.some(m => m.includes(w.toLowerCase()) || w.toLowerCase().includes(m))))
+    if (draft && odd.length) { dropped++; draft = '' }
+    return { id: uid(), q: x.q!.trim().slice(0, 300), why: String(x.why ?? '').slice(0, 240), kind: at ? 'line' : gap ? 'gap' : 'job', factId: at?.factId, answer: '', draft: draft || undefined, ai: true }
+  })
+  return { asks, dropped, cost }
 }

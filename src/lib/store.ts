@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import * as drive from './drive'
 import { DEFAULT_SECTIONS, emptyProfile, emptyWorkspace, uid, type Job, type Known, type MasterCv, type Stage, type Workspace } from './types'
 import { STAGES } from './tracker'
+import { LOOKS } from './templates'
 
 /** Everything is saved on this device first. Google Drive, when connected, is a second copy that other devices can open. */
 export interface Person { id: string; name: string }
@@ -17,7 +18,7 @@ const drop = (k: string) => { try { localStorage.removeItem(k) } catch { /* stor
 
 const arr = <T,>(v: unknown) => (Array.isArray(v) ? v : []) as T[]
 const str = (v: unknown) => typeof v === 'string' ? v : ''
-const readCv = (m: MasterCv): MasterCv => ({ ...m, name: str(m.name), targetRole: str(m.targetRole), headline: str(m.headline), summary: str(m.summary), skills: arr<string>(m.skills), ads: arr<string>(m.ads), sections: m.sections?.length ? m.sections : [...DEFAULT_SECTIONS], entries: arr<MasterCv['entries'][0]>(m.entries).map(e => ({ entryId: e.entryId, bullets: arr(e.bullets) })) })
+const readCv = (m: MasterCv): MasterCv => ({ ...m, name: str(m.name), targetRole: str(m.targetRole), headline: str(m.headline), summary: str(m.summary), skills: arr<string>(m.skills), ads: arr<string>(m.ads), template: m.template in LOOKS ? m.template : 'plain', sections: m.sections?.length ? m.sections : [...DEFAULT_SECTIONS], entries: arr<MasterCv['entries'][0]>(m.entries).map(e => ({ entryId: e.entryId, bullets: arr(e.bullets) })) })
 /** Accepts only something shaped like a workspace, and fills in fields that newer versions added. */
 export function readWorkspace(x: unknown): Workspace | null {
   const w = x as Workspace
@@ -28,7 +29,7 @@ export function readWorkspace(x: unknown): Workspace | null {
       skills: arr<string>(w.skills).map(String),
       entries: w.entries.map(e => ({ ...e, title: str(e.title), org: str(e.org), location: str(e.location), start: str(e.start), end: str(e.end), facts: (e.facts ?? []).map(f => ({ id: String(f.id), text: str(f.text), proof: str(f.proof) })) })),
       masters: w.masters.map(readCv),
-      jobs: arr<Job>(w.jobs).map(j => ({ ...j, title: str(j.title), company: str(j.company), url: str(j.url), ad: str(j.ad), needs: arr(j.needs), changes: arr(j.changes), letter: str(j.letter), cv: readCv(j.cv), ...track(j) })),
+      jobs: arr<Job>(w.jobs).map(j => ({ ...j, title: str(j.title), company: str(j.company), url: str(j.url), ad: str(j.ad), needs: arr(j.needs), changes: arr(j.changes), letter: str(j.letter), cv: readCv(j.cv), ...track(j), prep: arr<NonNullable<Job['prep']>[0]>(j.prep).map(a => ({ ...a, q: str(a.q), why: str(a.why), answer: str(a.answer) })) })),
       known: arr<Known>(w.known).map(k => ({ name: str(k.name), role: str(k.role), company: str(k.company) })),
     }
   } catch { return null }

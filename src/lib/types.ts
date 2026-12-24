@@ -1,6 +1,6 @@
 export type CountryId = 'in' | 'us' | 'uk' | 'de' | 'ae' | 'au'
 export type EntryKind = 'work' | 'project' | 'education' | 'certification'
-export type TemplateId = 'plain' | 'classic' | 'compact'
+export type TemplateId = 'plain' | 'classic' | 'compact' | 'banner' | 'margin' | 'timeline' | 'executive' | 'bold' | 'monogram' | 'sidebar'
 
 /** One thing you did. `proof` is how you would back it up if someone asked. */
 export interface Fact { id: string; text: string; proof: string }
@@ -55,10 +55,13 @@ export interface Job {
   stage: Stage; log: { stage: Stage; at: string }[]
   followUp: string // YYYY-MM-DD, or empty
   notes: string; place: string; contact: Contact; inKith?: boolean
+  prep?: Ask[]
   /** Exactly what was sent, frozen, so later edits to evidence can't alter it. */
   sent?: { at: string; r: unknown; cv: MasterCv; letter: string }
 }
 
+/** One thing an interviewer may ask. `answer` is the person's own notes; `draft` is a suggestion until they keep it. */
+export interface Ask { id: string; q: string; why: string; kind: 'line' | 'gap' | 'you' | 'job'; factId?: string; answer: string; draft?: string; ai?: boolean; ready?: boolean }
 export interface Workspace { version: 1; profile: Profile; entries: Entry[]; skills: string[]; masters: MasterCv[]; jobs: Job[]; known: Known[] }
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3)

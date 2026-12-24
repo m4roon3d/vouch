@@ -7,9 +7,14 @@
 - No server and no logins. Data lives in the browser; Google Drive (`drive.file` only) is an optional copy in the person's own account.
 - The Gemini key never leaves the browser except to Google's Gemini API: not in backups, Drive or logs. Never send names, contact details, employers or proof notes.
 - AI output is only ever a suggestion. Rewordings that add numbers, skills or leadership claims are dropped in `src/lib/ai.ts`.
+- A missing number comes back from AI as a `[blank]` for the person to fill, never as a guess. What they fill in is saved to the evidence.
+- Fixes must be solvable where they're listed: a suggestion to use, and a way to write it by hand. Rule-based fixes (`src/lib/fix.ts`) may not turn "helped" into sole credit.
+- Templates live in `src/lib/templates.ts`. After changing one, look at a one-page and a long CV: reading the text back doesn't catch overlaps.
+- Word files are always one column, whatever the template.
+- Kith reads vouch's Drive file (`vouch - <name>.json`) and sends changes back by `#/kith/` link. Keep the file name, `jobs[].id`, `stage`, `contact`, `followUp`, `notes` and `sent.at` stable.
 - When a sync conflict is settled, keep both versions.
 - Three themes share one stylesheet and one structure (`src/ui/style.css`, `src/lib/theme.ts`). Check every new screen in all three, on phone and desktop.
-- Jobs arriving by link (`#/save/...`), share or bookmark are untrusted: clean them in `readDraft()` and never save without a button press.
+- Anything arriving by link (`#/save/...`, `#/kith/...`), share or bookmark are untrusted: clean it in `readDraft()` or `readKith()` and never save without a button press.
 - Tracker stages match Kith's Job hunt board, in the same order. shoreless.dev links to `#/save/` with title, company, url, place and stack; keep that working.
 - If the shape of `Workspace` changes, keep `readWorkspace()` able to load older data.
 

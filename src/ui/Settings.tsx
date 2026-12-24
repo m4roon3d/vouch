@@ -55,7 +55,7 @@ function Drive() {
 function Key() {
   const [ai, set] = useState(getAi), [key, setKey] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState('')
   return <section className="sheet"><h2>Your Gemini key</h2>
-    <p>AI is optional. With your own key, Gemini can read job ads, suggest rewording and draft cover letters. It runs only when you press a button.</p>
+    <p>AI is optional. With your own key, Gemini can suggest fixes, read job ads, draft cover letters and prepare you for interviews. It runs only when you press a button.</p>
     {ai.key ? <><p className="mine">Key ending in {ai.key.slice(-4)} is saved in this browser.</p>
       <Field label="Model"><select value={ai.model} onChange={e => set(setAi({ model: e.target.value }))}>{Object.entries(MODELS).map(([k, m]) => { const [a, b] = m.price(); return <option key={k} value={k}>{`${m.label}: ${m.note.toLowerCase()}, $${a} in and $${b} out per million tokens`}</option> })}</select></Field>
       <p className="small">Used so far: {ai.spent ? money(ai.spent) : 'nothing'} at paid rates. Free keys aren't charged.</p>
