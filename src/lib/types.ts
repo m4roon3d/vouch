@@ -3,7 +3,8 @@ export type EntryKind = 'work' | 'project' | 'education' | 'certification'
 export type TemplateId = 'plain' | 'classic' | 'compact' | 'banner' | 'margin' | 'timeline' | 'executive' | 'bold' | 'monogram' | 'sidebar'
 
 /** One thing you did. `proof` is how you would back it up if someone asked. */
-export interface Fact { id: string; text: string; proof: string }
+/** `also` holds names the person confirmed this counts as, such as "ETL" for an Informatica line. */
+export interface Fact { id: string; text: string; proof: string; also?: string[] }
 
 /** A job, project, degree or certificate, with the facts that belong to it. */
 export interface Entry {
@@ -33,8 +34,9 @@ export type SectionId = 'summary' | 'skills' | 'work' | 'project' | 'education' 
 
 /** Something the job ad asks for. `terms` are the other ways the ad or a CV might write it. */
 export interface JobNeed { name: string; must: boolean; terms: string[] }
+/** `claims` are names the line doesn't use itself, so accepting means the person confirms them. `ask` marks any change that needs a decision and never goes in with "approve all". */
 /** One proposed edit to a tailored CV. Nothing changes until it is accepted. */
-export type Change = { id: string; why: string; state: 'open' | 'yes' | 'no'; ai?: boolean } & (
+export type Change = { id: string; why: string; state: 'open' | 'yes' | 'no'; ai?: boolean; ask?: boolean; claims?: string[] } & (
   | { kind: 'headline' | 'summary'; before: string; after: string }
   | { kind: 'skills'; before: string[]; after: string[] }
   | { kind: 'order'; entryId: string; before: string[]; after: string[] }
@@ -56,16 +58,20 @@ export interface Job {
   followUp: string // YYYY-MM-DD, or empty
   notes: string; place: string; contact: Contact; inKith?: boolean
   prep?: Ask[]
+  /** Gemini's half-written lines for skills the CV doesn't show, by need. Each has a blank only the person can fill. */
+  starters?: Record<string, { entryId: string; lines: string[] }>
   /** Exactly what was sent, frozen, so later edits to evidence can't alter it. */
   sent?: { at: string; r: unknown; cv: MasterCv; letter: string }
 }
 
 /** One thing an interviewer may ask. `answer` is the person's own notes; `draft` is a suggestion until they keep it. */
 export interface Ask { id: string; q: string; why: string; kind: 'line' | 'gap' | 'you' | 'job'; factId?: string; answer: string; draft?: string; ai?: boolean; ready?: boolean }
-export interface Workspace { version: 1; profile: Profile; entries: Entry[]; skills: string[]; masters: MasterCv[]; jobs: Job[]; known: Known[] }
+export interface Workspace { version: 1; profile: Profile; entries: Entry[]; skills: string[]; masters: MasterCv[]; jobs: Job[]; known: Known[]
+  /** Skills the person said they don't have, so no job asks again. */
+  lacks: string[] }
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3)
 export const emptyProfile = (): Profile => ({ name: '', email: '', phone: '', location: '', links: [], languages: '', notice: '', workRights: '', nationality: '' })
-export const emptyWorkspace = (): Workspace => ({ version: 1, profile: emptyProfile(), entries: [], skills: [], masters: [], jobs: [], known: [] })
+export const emptyWorkspace = (): Workspace => ({ version: 1, profile: emptyProfile(), entries: [], skills: [], masters: [], jobs: [], known: [], lacks: [] })
 export const KIND_LABEL: Record<EntryKind, string> = { work: 'Work', project: 'Projects', education: 'Education', certification: 'Certifications' }
 export const DEFAULT_SECTIONS: SectionId[] = ['summary', 'skills', 'work', 'project', 'education', 'certification', 'languages']

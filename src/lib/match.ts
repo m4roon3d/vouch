@@ -6,6 +6,7 @@ import { uid, type Change, type Job, type JobNeed, type MasterCv, type Workspace
 const NICE = /\b(nice[- ]to[- ]have|good to have|preferred|preferably|bonus|desirable|desired|a plus|advantage(ous)?|ideally|optional)\b/i
 const HEAD = /\b(requirements?|required|must[- ]haves?|responsibilit|what you|who you|qualifications?|skills?|about|experience|benefits|you will|role|we offer)\b/i
 const FILL = new Set('and or of the a an for in at to with senior sr junior jr lead principal staff head i ii iii remote hybrid onsite full part time contract permanent'.split(' '))
+const RANK = /\b(lead|principal|staff|head|director|chief|manager|architect|vp)\b/gi
 const words = (t: string) => t.toLowerCase().split(/[^a-z0-9+#]+/).filter(w => w && !FILL.has(w))
 
 /** Reads an ad with plain rules: known skills, whether each is a must or a nice-to-have, and years asked for. */
@@ -38,7 +39,7 @@ export function workYears(r: ResolvedCv, now = new Date()): number {
   return tot / 12
 }
 export function match(ws: Workspace, r: ResolvedCv, job: Pick<Job, 'needs' | 'years' | 'title'>, now = new Date()): Match {
-  const shown = cvText(r, false), all = cvText(r), ev = ws.entries.flatMap(e => [e.title, ...e.facts.map(f => f.text)]).join('\n')
+  const shown = cvText(r, false), all = cvText(r), ev = ws.entries.flatMap(e => [e.title, ...e.facts.flatMap(f => [f.text, ...(f.also ?? [])])]).join('\n')
   const needs = job.needs.map(n => ({ ...n, state: (hasAny(shown, terms(n)) ? 'proven' : hasAny(all, terms(n)) ? 'listed' : hasAny(ev, terms(n)) ? 'evidence' : 'missing') as NeedState }))
   const weight = (n: JobNeed) => n.must ? 2 : 1
   const tot = needs.reduce((a, n) => a + weight(n), 0), hit = needs.reduce((a, n) => a + weight(n) * (n.state === 'proven' ? 1 : n.state === 'listed' ? 0.5 : 0), 0)
@@ -51,21 +52,23 @@ export function match(ws: Workspace, r: ResolvedCv, job: Pick<Job, 'needs' | 'ye
   return { score: parts.reduce((a, p) => a + p.got, 0), parts, needs }
 }
 
-/** A short fingerprint of what a master prints, to notice later that it has changed. */
-export function stamp(ws: Workspace, cv: MasterCv): string {
-  const s = JSON.stringify([resolve(ws, cv).blocks, cv.headline]); let h = 5381
-  for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0
-  return h.toString(36)
-}
+const hash = (s: string) => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0; return h.toString(36) }
+/** A short fingerprint of what a master prints, to notice later that it has changed. New evidence that isn't on the master doesn't count. */
+export const stamp = (ws: Workspace, cv: MasterCv): string => '2-' + hash(JSON.stringify([resolve(ws, cv).blocks.map(b => 'entries' in b ? b.entries.map(e => [e.entry.title, e.entry.org, e.entry.location, e.entry.start, e.entry.end, e.bullets.map(x => x.text)]) : b), cv.headline]))
+/** Fingerprints from before "2-" covered unprinted evidence too. Ones that still match are brought up to date when a profile loads. */
+export const restamp = (ws: Workspace): Workspace => ws.jobs.some(j => j.masterStamp && !j.masterStamp.startsWith('2-')) ? { ...ws, jobs: ws.jobs.map(j => { const m = ws.masters.find(x => x.id === j.masterId); return m && !j.masterStamp.startsWith('2-') && hash(JSON.stringify([resolve(ws, m).blocks, m.headline])) === j.masterStamp ? { ...j, masterStamp: stamp(ws, m) } : j }) } : ws
 
 /** Edits that only choose, order and surface evidence. None of them write new claims. */
 export function suggest(ws: Workspace, job: Pick<Job, 'needs' | 'title'>, cv: MasterCv): Change[] {
   const out: Change[] = [], r = resolve(ws, cv), hits = (t: string) => job.needs.filter(n => hasAny(t, terms(n)))
   const base = { state: 'open' as const }
   const tw = words(job.title), mine = new Set(words([cv.headline, ...ws.entries.filter(e => e.kind === 'work').map(e => e.title)].join(' ')))
-  if (job.title && job.title.trim().toLowerCase() !== cv.headline.trim().toLowerCase() && tw.length && tw.filter(w => mine.has(w)).length / tw.length >= 0.5)
-    out.push({ ...base, id: uid(), kind: 'headline', before: cv.headline, after: job.title.trim(), why: 'Uses the title from the ad. Keep it only if it describes you fairly.' })
-  const ev = ws.entries.flatMap(e => [e.title, ...e.facts.map(f => f.text)]).join('\n')
+  if (job.title && job.title.trim().toLowerCase() !== cv.headline.trim().toLowerCase() && tw.length) {
+    // A title that's a stretch, or a rank above any they've held, is put to them as a question.
+    const held = [cv.headline, ...ws.entries.map(e => e.title)].join(' ').toLowerCase(), up = (job.title.match(RANK) ?? []).filter(w => !held.includes(w.toLowerCase())), far = tw.filter(w => mine.has(w)).length / tw.length < 0.5
+    out.push({ ...base, id: uid(), kind: 'headline', before: cv.headline, after: job.title.trim(), why: up.length || far ? 'Say yes only if it describes you fairly. It\'s the first thing they read.' : 'Uses the title from the ad.', ...(up.length || far ? { ask: true } : {}) })
+  }
+  const ev = ws.entries.flatMap(e => [e.title, ...e.facts.flatMap(f => [f.text, ...(f.also ?? [])])]).join('\n')
   const add = job.needs.filter(n => hasAny(ev, terms(n)) && !cv.skills.some(s => hasAny(s, terms(n)))).map(n => n.name)
   const hot = cv.skills.filter(s => hits(s).length), skills = [...hot, ...add, ...cv.skills.filter(s => !hot.includes(s))]
   if (skills.join() !== cv.skills.join()) out.push({ ...base, id: uid(), kind: 'skills', before: cv.skills, after: skills, why: [hot.length ? 'Puts the skills they ask for first.' : '', add.length ? `Adds ${add.join(', ')}, which your evidence already shows.` : ''].filter(Boolean).join(' ') })
@@ -90,7 +93,10 @@ export function apply(cv: MasterCv, c: Change, undo = false): MasterCv {
   switch (c.kind) {
     case 'headline': return { ...cv, headline: undo ? c.before : c.after }
     case 'summary': return { ...cv, summary: undo ? c.before : c.after }
-    case 'skills': return { ...cv, skills: undo ? c.before : c.after }
+    case 'skills': { // Skills added or removed by hand since this was suggested stay that way.
+      const now = cv.skills, [from, to] = undo ? [c.after, c.before] : [c.before, c.after]
+      return { ...cv, skills: [...to.filter(s => now.includes(s) || !from.includes(s)), ...now.filter(s => !to.includes(s) && !from.includes(s))] }
+    }
     case 'order': return onEntry(cv, c.entryId, sorted(undo ? c.before : c.after))
     case 'add': return onEntry(cv, c.entryId, b => undo ? b.filter(x => x.factId !== c.factId) : b.some(x => x.factId === c.factId) ? b : [...b, { factId: c.factId }])
     case 'bullet': return onEntry(cv, c.entryId, b => b.map(x => x.factId === c.factId ? { factId: c.factId, text: undo ? c.before : c.after } : x))

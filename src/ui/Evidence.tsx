@@ -24,7 +24,7 @@ export function Evidence() {
           <div>{open === e.id ? <>
             <Grow aria-label="What you did" value={f.text} onChange={x => update(w => patchFact(w, f.id, { text: x.target.value }))} placeholder="What did you do, and what changed?" />
             <Grow className="proof" aria-label="How you'd back it up" value={f.proof} onChange={x => update(w => patchFact(w, f.id, { proof: x.target.value }))} placeholder="How would you back it up? A link, a document, a person, or how you worked out the number" />
-          </> : <><p>{f.text || 'Empty line'}</p>{f.proof && <p className="proof">{f.proof}</p>}</>}</div>
+          </> : <><p>{f.text || 'Empty line'}</p>{f.proof && <p className="proof">{f.proof}</p>}</>}{f.also?.length ? <p className="small">You've confirmed this counts as {f.also.join(', ')}. <button className="quiet" onClick={() => update(w => patchFact(w, f.id, { also: undefined }))}>Take that back</button></p> : null}</div>
           {open === e.id && <IconBtn i="x" label="Delete this line" onClick={() => update(w => patchEntry(w, e.id, { facts: e.facts.filter(g => g.id !== f.id) }))} />}</div>)}
         {open === e.id && <div className="acts">{k !== 'certification' && <button onClick={() => {
           const f = { id: uid(), text: '', proof: '' }
