@@ -31,10 +31,30 @@ export interface MasterCv {
 }
 export type SectionId = 'summary' | 'skills' | 'work' | 'project' | 'education' | 'certification' | 'languages'
 
-export interface Workspace { version: 1; profile: Profile; entries: Entry[]; skills: string[]; masters: MasterCv[] }
+/** Something the job ad asks for. `terms` are the other ways the ad or a CV might write it. */
+export interface JobNeed { name: string; must: boolean; terms: string[] }
+/** One proposed edit to a tailored CV. Nothing changes until it is accepted. */
+export type Change = { id: string; why: string; state: 'open' | 'yes' | 'no'; ai?: boolean } & (
+  | { kind: 'headline' | 'summary'; before: string; after: string }
+  | { kind: 'skills'; before: string[]; after: string[] }
+  | { kind: 'order'; entryId: string; before: string[]; after: string[] }
+  | { kind: 'add'; entryId: string; factId: string }
+  | { kind: 'bullet'; entryId: string; factId: string; before: string; after: string })
+
+/** A CV tailored to one job. `cv` starts as a copy of a master and never changes it. */
+export interface Job {
+  id: string; title: string; company: string; url: string; ad: string
+  needs: JobNeed[]; years: number | null; readBy: 'rules' | 'ai'
+  cv: MasterCv; masterId: string; masterStamp: string; before: number
+  changes: Change[]; letter: string; createdAt: string
+  /** Exactly what was sent, frozen, so later edits to evidence can't alter it. */
+  sent?: { at: string; r: unknown; cv: MasterCv; letter: string }
+}
+
+export interface Workspace { version: 1; profile: Profile; entries: Entry[]; skills: string[]; masters: MasterCv[]; jobs: Job[] }
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3)
 export const emptyProfile = (): Profile => ({ name: '', email: '', phone: '', location: '', links: [], languages: '', notice: '', workRights: '', nationality: '' })
-export const emptyWorkspace = (): Workspace => ({ version: 1, profile: emptyProfile(), entries: [], skills: [], masters: [] })
+export const emptyWorkspace = (): Workspace => ({ version: 1, profile: emptyProfile(), entries: [], skills: [], masters: [], jobs: [] })
 export const KIND_LABEL: Record<EntryKind, string> = { work: 'Work', project: 'Projects', education: 'Education', certification: 'Certifications' }
 export const DEFAULT_SECTIONS: SectionId[] = ['summary', 'skills', 'work', 'project', 'education', 'certification', 'languages']

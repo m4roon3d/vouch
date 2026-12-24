@@ -24,11 +24,16 @@ export const bullets = (cv: MasterCv, entryId: string, fn: (b: Bullet[]) => Bull
 export const newEntry = (kind: Entry['kind']): Entry => ({ id: uid(), kind, title: '', org: '', location: '', start: '', end: '', facts: [] })
 
 const nums = (t: string) => t.match(/\d[\d,.]*\d|\d/g)?.map(n => n.replace(/,/g, '')) ?? []
-/** Numbers and skills in a rewording that the evidence behind it doesn't mention. */
-export function unbacked(text: string, fact: Fact, entry: Entry): string[] {
-  const src = [fact.text, fact.proof, entry.title, entry.org].join(' '), have = new Set(nums(src))
-  return [...new Set([...nums(text).filter(n => !have.has(n)), ...findSkills(text).filter(s => !findSkills(src).includes(s))])]
+const SIZE = /\b(half|halved|halving|doubled|doubling|tripled|tripling|dozens?|hundreds?|thousands?|millions?|billions?|lakhs?|crores?)\b/gi
+const CLAIM = /\b(led|leading|leads?|headed|managed|managing|directed|spearheaded|owned|founded|oversaw|overseeing|supervised|mentored|award(?:-winning|ed)?|expert|certified|global|first-ever|sole(?:ly)?|single-handedly)\b/gi
+const uniq = (a: string[]) => [...new Set(a.map(x => x.toLowerCase()))]
+/** Numbers and skills in a text that its sources don't mention. With `claims`, words that raise your role count too. */
+export function notIn(text: string, src: string, claims = false): string[] {
+  const have = new Set(nums(src)), low = src.toLowerCase(), known = findSkills(src)
+  const word = (re: RegExp) => uniq(text.match(re) ?? []).filter(w => /^lea?d/.test(w) ? !/\b(led|lead|leads|leading)\b/.test(low) : !new RegExp('\\b' + (w.length > 5 ? w.replace(/(ing|ed|s)$/, '') : w + '\\b')).test(low))
+  return [...new Set([...nums(text).filter(n => !have.has(n)), ...findSkills(text).filter(s => !known.includes(s)), ...word(SIZE), ...(claims ? word(CLAIM) : [])])]
 }
+export const unbacked = (text: string, fact: Fact, entry: Entry, claims = false): string[] => notIn(text, [fact.text, fact.proof, entry.title, entry.org].join(' '), claims)
 /** A question that helps turn a duty into a result. */
 export function question(t: string): string {
   if (hasResult(t)) return 'How would you back this up if an interviewer asked?'

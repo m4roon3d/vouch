@@ -139,6 +139,8 @@ export const SKILLS: Skill[] = RAW.trim().split('\n').map(l => {
   return { name, re: new RegExp(src) }
 })
 export const findSkills = (text: string) => SKILLS.filter(s => s.re.test(text)).map(s => s.name)
+/** True when any of the ways of writing a skill appears in the text. */
+export const hasAny = (text: string, names: string[]) => names.some(n => n.trim() && hasSkill(text, n))
 export function hasSkill(text: string, name: string): boolean {
   const s = SKILLS.find(k => k.name.toLowerCase() === name.toLowerCase())
   return s ? s.re.test(text) : new RegExp(part(name), 'i').test(text)

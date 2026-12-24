@@ -13,12 +13,24 @@ A private CV builder for three people. You keep your evidence once (jobs, projec
 - **Country checks** for India, US, UK, Germany, UAE/Gulf and Australia (`src/lib/countries.ts`).
 - **PDF export** in three single-column templates. The app reads each PDF back to confirm no text is lost.
 
-No AI is used yet. Scores are plain rules, so the same CV always gets the same score. They are vouch's own; there is no universal ATS score.
+- **Tailoring**: paste a job ad to get a copy of a master CV, a match score with its workings, and changes to accept or turn down one by one. The master is never touched.
+- **Cover letters** and a **frozen copy of what you sent** for each job.
+- **Profiles**: several people can use one browser, each with their own evidence, CVs and Drive.
+- **Google Drive** (optional): each profile can be kept in its owner's own Drive and opened on another device.
+- **Your own Gemini key** (optional) to read any kind of job ad, suggest rewording and draft letters.
+
+Scores are plain rules and vouch's own; there is no universal ATS score.
+
+## Where things are kept
+There is no vouch server. Everything is saved in the browser first. If Google Drive is connected, the profile is also saved as one JSON file in that person's Drive. vouch asks only for the `drive.file` permission, so it can't see any other file. If two devices change the same profile, vouch asks which to use and keeps the other as a separate profile. Google's access lasts about an hour, then needs a tap to reconnect; work is still saved on the device in between.
+
+The Gemini key stays in the browser and is sent only to Google's Gemini API. Requests include the job ad, job titles, dates, CV lines, skills and summary. They leave out the name, contact details, employer field and proof notes.
+
+AI rewordings that add a number, a known skill or a leadership claim missing from the evidence are thrown away. That check can't catch every subtle exaggeration, so each one still needs reading.
 
 ## Next
-1. Tailoring: paste a job, keyword match, before and after score, accept or reject each change, cover letter
-2. Job tracker, one-click save, shoreless.dev "Tailor CV" button, Kith import
-3. Word export, interview prep, Claude and Kith connections
+1. Job tracker, one-click save, shoreless.dev "Tailor CV" button, Kith import
+2. Word export, interview prep, Claude and Kith connections
 
 ## Run it
 ```
@@ -32,11 +44,9 @@ npm run demand    # refresh the bundled shoreless.dev skill counts
 ## Hosting
 Every push to `main` is tested, built and published to https://m4roon3d.github.io/vouch/ by `.github/workflows/pages.yml`.
 
-## Switch on sign-in
-Without Supabase settings, everything is saved in the browser. To give each person a login:
-1. Create a Supabase project and run `supabase/schema.sql` in its SQL Editor.
-2. Add each person: `insert into public.allowed_emails (email) values ('someone@example.com');`
-3. In Authentication, turn on the Google provider and add `https://m4roon3d.github.io/vouch/` to the redirect URLs.
-4. In this repo: Settings > Secrets and variables > Actions > Variables, add `VITE_SUPABASE_URL` and `VITE_SUPABASE_KEY` (the publishable key, never the secret one). Then run the "Deploy to GitHub Pages" workflow.
-
-Database rules let each person reach only their own workspace, and only if their email is on the list. Anything saved in the browser beforehand can be moved into the account at first sign-in.
+## Switch on Google Drive (once, for everyone)
+1. In [Google Cloud](https://console.cloud.google.com), use an existing project or create one. In **APIs & Services > Library**, enable **Google Drive API**.
+2. In **Google Auth Platform**, set the app name and support email. Under **Data access**, add the scope `.../auth/drive.file`.
+3. Under **Audience**, either add each person's Google address as a test user, or publish the app.
+4. Under **Clients**, create a **Web application** client. Add `https://m4roon3d.github.io` as an authorised JavaScript origin. No redirect address or client secret is needed. An existing web client works too if you add that origin.
+5. In this repo: **Settings > Secrets and variables > Actions > Variables**, add `VITE_GOOGLE_CLIENT_ID` with the client ID. Then run the **Deploy to GitHub Pages** workflow.

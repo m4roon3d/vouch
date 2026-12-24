@@ -53,4 +53,4 @@ export function CvDoc({ r, cv }: { r: ResolvedCv; cv: MasterCv }) {
   </Document>
 }
 export const makePdf = (r: ResolvedCv, cv: MasterCv) => pdf(<CvDoc r={r} cv={cv} />).toBlob()
-export const fileName = (r: ResolvedCv, cv: MasterCv) => `${[r.name, cv.headline || cv.targetRole, COUNTRIES[cv.country].doc].filter(Boolean).join(' ').replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, ' ')}.pdf`
+export const fileName = (r: ResolvedCv, cv: MasterCv, company = '') => `${[r.name, company || cv.headline || cv.targetRole, COUNTRIES[cv.country].doc].filter(Boolean).join(' ').replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, ' ')}.pdf`
