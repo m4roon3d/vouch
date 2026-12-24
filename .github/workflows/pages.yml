@@ -16,9 +16,8 @@ jobs:
       - run: npm test
       - run: npm run build
         env:
-          # Settings > Secrets and variables > Actions > Variables. Empty means "save on this device".
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_KEY: ${{ vars.VITE_SUPABASE_KEY }}
+          # Settings > Secrets and variables > Actions > Variables. A client ID is public, not a secret. Empty means Google Drive stays off.
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
       - uses: actions/upload-pages-artifact@v3
         with: { path: dist }
       - id: live

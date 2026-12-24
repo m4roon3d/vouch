@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { COUNTRIES } from '../lib/countries'
 import { showRange } from '../lib/dates'
 import { bullets, patchCv, patchFact, unbacked } from '../lib/edit'
@@ -12,35 +12,44 @@ import { SkillsBox } from './Evidence'
 import { Preview, type Made } from './Preview'
 import { Field, Grow, IconBtn, Score, Tick, entryName, go, save, vouched } from './bits'
 
-type Tab = 'write' | 'check' | 'design' | 'preview'
+export interface Extra { key: string; label: string; node: ReactNode }
 export function Editor({ id }: { id: string }) {
-  const { ws } = useStore(), snap = useSnap(), cv = ws.masters.find(m => m.id === id)
-  const [tab, setTab] = useState<Tab>('check'), [made, setMade] = useState<Made | null>(null)
-  const r = useMemo(() => cv && resolve(ws, cv), [ws, cv])
-  if (!cv || !r) return <main className="page narrow"><h1>That CV isn't here.</h1><p>It may have been deleted.</p><div className="acts"><button className="main" onClick={() => go('')}>See your CVs</button></div></main>
-  const set = (p: Partial<MasterCv>) => update(w => patchCv(w, id, p))
-  const q = quality(r, cv, ws.profile, made?.pages), d = demandFor(cv.targetRole, cv.ads, snap, cv.skills), rd = d && readiness(r, d)
+  const { ws } = useStore(), cv = ws.masters.find(m => m.id === id)
+  if (!cv) return <Missing what="CV" />
+  return <Desk cv={cv} set={p => update(w => patchCv(w, id, p))} actions={<button onClick={() => go('job/new/' + id)}>Tailor to a job</button>} />
+}
+export const Missing = ({ what }: { what: string }) => <main className="page narrow"><h1>That {what} isn't here.</h1><p>It may have been deleted, or belong to another profile.</p><div className="acts"><button className="main" onClick={() => go('')}>See your CVs</button></div></main>
+
+/** The editing desk, shared by master CVs and CVs tailored to a job. */
+export function Desk({ cv, set, before = [], after = [], actions, company, title, onTitle }: { cv: MasterCv; set: (p: Partial<MasterCv>) => void; before?: Extra[]; after?: Extra[]; actions?: ReactNode; company?: string; title?: string; onTitle?: (t: string) => void }) {
+  const { ws } = useStore(), snap = useSnap(), isJob = before.length > 0
+  const tabs: [string, string][] = [...before.map(x => [x.key, x.label] as [string, string]), ['check', 'Check'], ['write', 'Write'], ...after.map(x => [x.key, x.label] as [string, string]), ['design', 'Design'], ['preview', 'Preview']]
+  const [tab, setTab] = useState(tabs[0][0]), [made, setMade] = useState<Made | null>(null)
+  const r = useMemo(() => resolve(ws, cv), [ws, cv])
+  const q = quality(r, cv, ws.profile, made?.pages), d = isJob ? null : demandFor(cv.targetRole, cv.ads, snap, cv.skills), rd = d && readiness(r, d)
   const jump = (f?: string) => { setTab('write'); if (f) setTimeout(() => { const el = document.getElementById('f-' + f); el?.scrollIntoView({ block: 'center' }); el?.querySelector('textarea')?.focus({ preventScroll: true }) }, 60) }
-  const download = async () => { const { makePdf, fileName } = await import('../lib/pdf'); save(await makePdf(r, cv), fileName(r, cv)) }
+  const download = async () => { const { makePdf, fileName } = await import('../lib/pdf'); save(await makePdf(r, cv), fileName(r, cv, company)) }
+  const mine = [...before, ...after].find(x => x.key === tab)
   return <main className="editor" data-tab={tab}>
     <div className="work">
-      <div className="top"><input className="title" aria-label="CV name" value={cv.name} onChange={e => set({ name: e.target.value })} /><button className="main" onClick={download}>Download PDF</button></div>
-      <div className="tabs" role="tablist" aria-label="Edit this CV">{(['check', 'write', 'design', 'preview'] as Tab[]).map(t => <button key={t} role="tab" aria-selected={tab === t} className={t} onClick={() => setTab(t)}>{{ check: 'Check', write: 'Write', design: 'Design', preview: 'Preview' }[t]}</button>)}</div>
-      {tab === 'check' && <Check {...{ cv, q, rd, made, set, jump }} />}
+      <div className="top"><input className="title" aria-label={isJob ? 'Job title' : 'CV name'} value={title ?? cv.name} onChange={e => onTitle ? onTitle(e.target.value) : set({ name: e.target.value })} />{actions}<button className="main" onClick={download}>Download PDF</button></div>
+      <div className="tabs" role="tablist" aria-label="Edit this CV">{tabs.map(([t, l]) => <button key={t} role="tab" aria-selected={tab === t} className={t} onClick={() => setTab(t)}>{l}</button>)}</div>
+      {tab === 'check' && <Check {...{ cv, q, rd, made, set, jump, isJob }} />}
       {tab === 'write' && <Write {...{ cv, set, fixes: q.fixes }} />}
-      {tab === 'design' && <Design {...{ cv, set }} />}
+      {tab === 'design' && <Design {...{ cv, set, isJob }} />}
+      {mine && <div>{mine.node}</div>}
     </div>
     <div className="see"><Preview r={r} cv={cv} onMade={setMade} /></div>
   </main>
 }
 
-function Check({ cv, q, rd, made, set, jump }: { cv: MasterCv; q: ReturnType<typeof quality>; rd: ReturnType<typeof readiness> | null; made: Made | null; set: (p: Partial<MasterCv>) => void; jump: (f?: string) => void }) {
+function Check({ cv, q, rd, made, set, jump, isJob }: { isJob: boolean; cv: MasterCv; q: ReturnType<typeof quality>; rd: ReturnType<typeof readiness> | null; made: Made | null; set: (p: Partial<MasterCv>) => void; jump: (f?: string) => void }) {
   const [all, setAll] = useState(false), c = COUNTRIES[cv.country]
   const { ws } = useStore()
   const text = (f: Fix) => { if (!f.factId) return ''; const b = cv.entries.flatMap(e => e.bullets).find(b => b.factId === f.factId); return b?.text ?? ws.entries.flatMap(e => e.facts).find(x => x.id === f.factId)?.text ?? '' }
   const list = all ? q.fixes : q.fixes.slice(0, 6)
   return <div>
-    <div className="pair big"><Score n={q.score} label="Quality" /><Score n={rd?.score ?? null} label="Role readiness" /></div>
+    <div className="pair big"><Score n={q.score} label="Quality" />{!isJob && <Score n={rd?.score ?? null} label="Role readiness" />}</div>
     <section><h2>{q.fixes.length ? `${q.fixes.length} ${q.fixes.length === 1 ? 'thing' : 'things'} to fix` : 'Nothing left to fix'}</h2>
       <ul className="fixes">{list.map(f => <li key={f.id} className={f.level}>
         <button onClick={() => f.factId ? jump(f.factId) : f.area === 'complete' && /summary|skills/i.test(f.text) ? jump() : go(/job|date|education|gap|starts|months/i.test(f.text) ? 'evidence' : f.area === 'wording' || f.area === 'results' ? 'evidence' : 'settings')}><b>{f.text}</b>{text(f) && <q>{text(f)}</q>}{f.hint && <span>{f.hint}</span>}</button></li>)}</ul>
@@ -48,12 +57,12 @@ function Check({ cv, q, rd, made, set, jump }: { cv: MasterCv; q: ReturnType<typ
     </section>
     <section><h2>How quality adds up</h2><table className="sum"><tbody>{q.areas.map(a => <tr key={a.area}><th scope="row">{a.label}</th><td>{a.got} of {a.of}</td></tr>)}</tbody></table>
       <p className="small">This is vouch's own score. Employers' systems each work differently and don't share one.</p></section>
-    <section><h2>Role readiness{cv.targetRole ? ` for ${cv.targetRole}` : ''}</h2>
+    {!isJob && <section><h2>Role readiness{cv.targetRole ? ` for ${cv.targetRole}` : ''}</h2>
       {rd ? <><p>Compared with {rd.demand.label}. A skill counts in full when a line shows it, and half when it's only listed.</p>
         {rd.demand.source === 'ads' && rd.demand.sample < 3 && <p className="pencil">Add a few more ads for a fair picture. Five to ten works well.</p>}
         <ul className="needs">{rd.needs.map(n => <NeedRow key={n.name} n={n} />)}</ul></>
         : <p>Paste five to ten job ads you like below, and vouch will count the skills they ask for.</p>}
-      <Ads cv={cv} set={set} /></section>
+      <Ads cv={cv} set={set} /></section>}
     <section><h2>{c.name}</h2><ul className="plain">{c.notes.map(n => <li key={n}>{n}</li>)}</ul>
       {made && <p className="mine"><Tick on={!made.unread.length} title={made.unread.length ? 'Problem' : 'Passed'} />{made.unread.length ? `Screening software may not read: ${made.unread.slice(0, 4).join(', ')}` : `The PDF was read back in full: ${made.pages} ${made.pages === 1 ? 'page' : 'pages'}, no text lost.`}</p>}</section>
   </div>
@@ -104,11 +113,11 @@ function Write({ cv, set, fixes }: { cv: MasterCv; set: (p: Partial<MasterCv>) =
 
 const INKS = [['#1d3fbb', 'Blue'], ['#111111', 'Black'], ['#0b5d57', 'Teal'], ['#7a1f3d', 'Wine'], ['#4a5568', 'Slate']]
 const T: Record<TemplateId, [string, string]> = { plain: ['Plain', 'Clean and quiet. Safe anywhere.'], classic: ['Classic', 'Serif and centred. Suits formal employers.'], compact: ['Compact', 'Fits more on a page.'] }
-function Design({ cv, set }: { cv: MasterCv; set: (p: Partial<MasterCv>) => void }) {
+function Design({ cv, set, isJob }: { isJob: boolean; cv: MasterCv; set: (p: Partial<MasterCv>) => void }) {
   const N: Record<SectionId, string> = { summary: 'Summary', skills: 'Skills', work: 'Experience', project: 'Projects', education: 'Education', certification: 'Certifications', languages: 'Languages' }
   const mv = (i: number, j: number) => { const s = [...cv.sections]; [s[i], s[j]] = [s[j], s[i]]; set({ sections: s }) }
   return <div>
-    <div className="grid2"><Field label="Role you're aiming for"><input value={cv.targetRole} onChange={e => set({ targetRole: e.target.value })} /></Field>
+    <div className="grid2">{!isJob && <Field label="Role you're aiming for"><input value={cv.targetRole} onChange={e => set({ targetRole: e.target.value })} /></Field>}
       <Field label="Country" hint={`${COUNTRIES[cv.country].paper === 'A4' ? 'A4' : 'US Letter'} paper`}><select value={cv.country} onChange={e => set({ country: e.target.value as CountryId })}>{Object.values(COUNTRIES).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field></div>
     <fieldset><legend>Template</legend><div className="opts">{(Object.keys(T) as TemplateId[]).map(k => <label key={k} className="opt"><input type="radio" name="tpl" checked={cv.template === k} onChange={() => set({ template: k })} /><b className={'t-' + k}>{T[k][0]}</b><span>{T[k][1]}</span></label>)}</div></fieldset>
     <fieldset><legend>Colour</legend><div className="inks">{INKS.map(([v, n]) => <label key={v} title={n}><input type="radio" name="ink" aria-label={n} checked={cv.accent === v} onChange={() => set({ accent: v })} /><i style={{ background: v }} /></label>)}</div></fieldset>

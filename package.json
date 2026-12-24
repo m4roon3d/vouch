@@ -16,7 +16,6 @@
     "@expo-google-fonts/source-serif-4": "^0.4.2",
     "@fontsource-variable/schibsted-grotesk": "^5.3.1",
     "@react-pdf/renderer": "^4.9.2",
-    "@supabase/supabase-js": "^2.121.0",
     "mammoth": "^1.13.1",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",

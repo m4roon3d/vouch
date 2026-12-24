@@ -1,104 +1,168 @@
-import { createClient, type Session } from '@supabase/supabase-js'
 import { useSyncExternalStore } from 'react'
-import { DEFAULT_SECTIONS, emptyProfile, emptyWorkspace, type Workspace } from './types'
+import * as drive from './drive'
+import { DEFAULT_SECTIONS, emptyProfile, emptyWorkspace, uid, type Job, type MasterCv, type Workspace } from './types'
 
-const URL_ = import.meta.env.VITE_SUPABASE_URL, KEY = import.meta.env.VITE_SUPABASE_KEY
-export const sb = URL_ && KEY ? createClient(URL_, KEY, { auth: { flowType: 'pkce' } }) : null
+/** Everything is saved on this device first. Google Drive, when connected, is a second copy that other devices can open. */
+export interface Person { id: string; name: string }
+/** Links a profile to its file. `seen` is the checksum of the last version both sides agreed on; `dirty` means this device has newer changes. */
+export interface Link { fileId: string; email: string; seen: string; dirty: boolean }
+export type Sync = 'none' | 'saved' | 'saving' | 'signin' | 'offline' | 'conflict' | 'gone'
+export interface State { people: Person[]; active: string; ws: Workspace; blocked: boolean; link: Link | null; sync: Sync; problem: string }
 
-export type Saving = 'saved' | 'saving' | 'offline' | 'conflict' | 'blocked'
-export interface State { phase: 'loading' | 'signin' | 'denied' | 'error' | 'ready'; email: string; ws: Workspace; saving: Saving; offerLocal: boolean }
-let st: State = { phase: 'loading', email: '', ws: emptyWorkspace(), saving: 'saved', offerLocal: false }
-const subs = new Set<() => void>()
-const set = (p: Partial<State>) => { st = { ...st, ...p }; subs.forEach(f => f()) }
-export const useStore = () => useSyncExternalStore(f => { subs.add(f); return () => subs.delete(f) }, () => st)
-export const getWs = () => st.ws
-
-const LOCAL = 'vouch:ws'
+const K = { people: 'vouch:people', active: 'vouch:active', old: 'vouch:ws', ws: (id: string) => `vouch:ws:${id}`, link: (id: string) => `vouch:drive:${id}` }
 const read = (k: string) => { try { return JSON.parse(localStorage.getItem(k) ?? 'null') } catch { return null } }
 const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); return true } catch { return false } }
 const drop = (k: string) => { try { localStorage.removeItem(k) } catch { /* storage is off */ } }
 
+const arr = <T,>(v: unknown) => (Array.isArray(v) ? v : []) as T[]
+const str = (v: unknown) => typeof v === 'string' ? v : ''
+const readCv = (m: MasterCv): MasterCv => ({ ...m, name: str(m.name), targetRole: str(m.targetRole), headline: str(m.headline), summary: str(m.summary), skills: arr<string>(m.skills), ads: arr<string>(m.ads), sections: m.sections?.length ? m.sections : [...DEFAULT_SECTIONS], entries: arr<MasterCv['entries'][0]>(m.entries).map(e => ({ entryId: e.entryId, bullets: arr(e.bullets) })) })
 /** Accepts only something shaped like a workspace, and fills in fields that newer versions added. */
 export function readWorkspace(x: unknown): Workspace | null {
   const w = x as Workspace
   if (!w || typeof w !== 'object' || w.version !== 1 || !Array.isArray(w.entries) || !Array.isArray(w.masters)) return null
-  const str = (v: unknown) => typeof v === 'string' ? v : ''
   try {
     return {
-      version: 1, profile: { ...emptyProfile(), ...w.profile, links: Array.isArray(w.profile?.links) ? w.profile.links.map(String) : [] },
-      skills: Array.isArray(w.skills) ? w.skills.map(String) : [],
+      version: 1, profile: { ...emptyProfile(), ...w.profile, links: arr<string>(w.profile?.links).map(String) },
+      skills: arr<string>(w.skills).map(String),
       entries: w.entries.map(e => ({ ...e, title: str(e.title), org: str(e.org), location: str(e.location), start: str(e.start), end: str(e.end), facts: (e.facts ?? []).map(f => ({ id: String(f.id), text: str(f.text), proof: str(f.proof) })) })),
-      masters: w.masters.map(m => ({ ...m, headline: str(m.headline), summary: str(m.summary), skills: m.skills ?? [], ads: m.ads ?? [], sections: m.sections?.length ? m.sections : [...DEFAULT_SECTIONS], entries: (m.entries ?? []).map(e => ({ entryId: e.entryId, bullets: e.bullets ?? [] })) })),
+      masters: w.masters.map(readCv),
+      jobs: arr<Job>(w.jobs).map(j => ({ ...j, title: str(j.title), company: str(j.company), url: str(j.url), ad: str(j.ad), needs: arr(j.needs), changes: arr(j.changes), letter: str(j.letter), cv: readCv(j.cv) })),
     }
   } catch { return null }
 }
 export const hasContent = (w: Workspace | null) => !!w && (w.entries.length > 0 || w.masters.length > 0)
 
-let session: Session | null = null, rev = 0, timer: ReturnType<typeof setTimeout> | undefined, busy = false, again = false
-const draftKey = () => `vouch:draft:${session!.user.id}`
+let st: State = { people: [], active: '', ws: emptyWorkspace(), blocked: false, link: null, sync: 'none', problem: '' }
+const subs = new Set<() => void>()
+const set = (p: Partial<State>) => { st = { ...st, ...p }; subs.forEach(f => f()) }
+export const useStore = () => useSyncExternalStore(f => { subs.add(f); return () => subs.delete(f) }, () => st)
+export const getWs = () => st.ws
+export const getState = () => st
+export const personName = (p: Person | undefined) => p?.name || (p?.id === st.active ? st.ws.profile.name : readWorkspace(read(K.ws(p?.id ?? '')))?.profile.name) || 'Me'
 
-export async function start() {
-  if (!sb) { set({ phase: 'ready', ws: readWorkspace(read(LOCAL)) ?? emptyWorkspace() }); return }
-  const { data } = await sb.auth.getSession()
-  await onSession(data.session)
-  sb.auth.onAuthStateChange((_e, s) => { if (s?.user.id !== session?.user.id) setTimeout(() => onSession(s), 0); else session = s })
+function open(id: string) {
+  clearTimeout(timer)
+  const link = read(K.link(id)) as Link | null
+  set({ active: id, ws: readWorkspace(read(K.ws(id))) ?? emptyWorkspace(), link, problem: '', sync: !link ? 'none' : drive.tokenFor(link.email) ? 'saving' : 'signin' })
+  if (link && drive.CLIENT_ID) { void drive.prepare().catch(() => {}); if (drive.tokenFor(link.email)) void syncNow() }
 }
-async function onSession(s: Session | null) {
-  clearTimeout(timer); session = s; rev = 0
-  if (!s) { set({ phase: 'signin', email: '', ws: emptyWorkspace(), saving: 'saved', offerLocal: false }); return }
-  set({ phase: 'loading', email: s.user.email ?? '' })
-  await load()
-}
-export async function load() {
-  if (!sb || !session) return
-  const ok = await sb.rpc('is_allowed')
-  if (ok.error) { set({ phase: 'error' }); return }
-  if (!ok.data) { set({ phase: 'denied' }); return }
-  const { data, error } = await sb.from('workspaces').select('data,rev').eq('user_id', session.user.id).maybeSingle()
-  if (error) { set({ phase: 'error' }); return }
-  rev = data?.rev ?? 0
-  const cloud = data ? readWorkspace(data.data) : emptyWorkspace()
-  if (!cloud) { set({ phase: 'error' }); return } // never overwrite something we can't read
-  const draft = read(draftKey()), mine = draft && readWorkspace(draft.ws)
-  if (mine) {
-    set({ phase: 'ready', ws: mine, saving: draft.rev === rev ? 'saving' : 'conflict' })
-    if (draft.rev === rev) void push()
-    return
+export function start() {
+  let people = arr<Person>(read(K.people)).filter(p => p && typeof p.id === 'string').map(p => ({ id: p.id, name: str(p.name) }))
+  if (!people.length) {
+    // The first version kept one unnamed workspace. It becomes the first profile, and the old copy is left in place.
+    people = [{ id: uid(), name: '' }]
+    const old = read(K.old), ok = old === null || write(K.ws(people[0].id), old)
+    if (!ok || !write(K.people, people)) set({ blocked: true })
   }
-  set({ phase: 'ready', ws: cloud, saving: 'saved', offerLocal: !hasContent(cloud) && hasContent(readWorkspace(read(LOCAL))) })
+  const a = read(K.active)
+  set({ people }); open(people.some(p => p.id === a) ? a : people[0].id)
 }
+if (typeof addEventListener === 'function') {
+  addEventListener('storage', e => { // another tab saved
+    if (e.key === K.ws(st.active)) { const w = readWorkspace(read(K.ws(st.active))); if (w) set({ ws: w, link: read(K.link(st.active)) }) }
+    if (e.key === K.people) set({ people: arr<Person>(read(K.people)) })
+  })
+  addEventListener('online', () => { if (st.link) void syncNow() })
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && st.link && Date.now() - lastSync > 60000) void syncNow() })
+}
+
+// ---- profiles
+export function switchTo(id: string) { if (id === st.active || !st.people.some(p => p.id === id)) return; write(K.active, id); open(id) }
+export function addPerson(name: string, ws?: Workspace, link?: Link): string {
+  const p = { id: uid(), name: name.trim().slice(0, 40) }, people = [...st.people, p]
+  if (ws) write(K.ws(p.id), ws)
+  if (link) write(K.link(p.id), link)
+  write(K.people, people); write(K.active, p.id); set({ people }); open(p.id); return p.id
+}
+export function rename(id: string, name: string) { const people = st.people.map(p => p.id === id ? { ...p, name: name.slice(0, 40) } : p); write(K.people, people); set({ people }) }
+/** Removes a profile from this device. Its Google Drive file, if there is one, stays. */
+export function removePerson(id: string) {
+  const people = st.people.filter(p => p.id !== id); drop(K.ws(id)); drop(K.link(id))
+  if (!people.length) { drop(K.old); people.push({ id: uid(), name: '' }) }
+  write(K.people, people); set({ people }); if (id === st.active) { write(K.active, people[0].id); open(people[0].id) }
+}
+
+// ---- saving
+let timer: ReturnType<typeof setTimeout> | undefined, busy: Promise<void> | null = null, lastSync = 0
+const setLink = (id: string, link: Link | null) => { if (link) write(K.link(id), link); else drop(K.link(id)); if (id === st.active) set({ link }) }
 export function update(fn: (w: Workspace) => Workspace) {
   const ws = fn(st.ws); if (ws === st.ws) return
-  if (!sb) { set({ ws, saving: write(LOCAL, ws) ? 'saved' : 'blocked' }); return }
-  write(draftKey(), { rev, ws })
-  set({ ws, saving: st.saving === 'conflict' ? 'conflict' : 'saving' })
-  if (st.saving !== 'conflict') { clearTimeout(timer); timer = setTimeout(() => void push(), 800) }
+  const blocked = !write(K.ws(st.active), ws); set({ ws, blocked })
+  if (!st.link) return
+  if (!st.link.dirty) setLink(st.active, { ...st.link, dirty: true })
+  if (st.sync === 'conflict' || st.sync === 'gone') return
+  if (!drive.tokenFor(st.link.email)) { set({ sync: 'signin' }); return }
+  set({ sync: 'saving' }); clearTimeout(timer); timer = setTimeout(() => void syncNow(), 1500)
 }
-async function push() {
-  if (!sb || !session) return
-  if (busy) { again = true; return }
-  busy = true
-  const ws = st.ws, id = session.user.id, next = rev + 1
-  const q = rev === 0 ? sb.from('workspaces').insert({ user_id: id, data: ws, rev: 1 }).select('rev') : sb.from('workspaces').update({ data: ws, rev: next, updated_at: new Date().toISOString() }).eq('user_id', id).eq('rev', rev).select('rev')
-  const { data, error } = await q
-  busy = false
-  if (session?.user.id !== id) return
-  if (error && error.code !== '23505') { set({ saving: 'offline' }); clearTimeout(timer); timer = setTimeout(() => void push(), 8000); return }
-  if (error || !data?.length) { set({ saving: 'conflict' }); return }
-  rev = data[0].rev
-  if (st.ws === ws && !again) { drop(draftKey()); set({ saving: 'saved' }) } else { again = false; write(draftKey(), { rev, ws: st.ws }); void push() }
+const trouble = (e: unknown) => {
+  const d = e instanceof drive.DriveError ? e : null
+  if (d?.kind === 'signin') set({ sync: 'signin', problem: '' })
+  else if (d?.kind === 'gone') set({ sync: 'gone', problem: d.message })
+  else set({ sync: 'offline', problem: d?.message ?? 'Google Drive couldn\'t be updated.' })
 }
-/** Two devices changed the same workspace: keep this one, or take the other. */
+/** Brings this device and Drive into step: takes newer changes from Drive, or sends ours, and stops to ask when both changed. */
+export function syncNow(): Promise<void> {
+  if (busy) return busy.then(() => st.link?.dirty && st.sync === 'saving' ? syncNow() : undefined)
+  const id = st.active, link = st.link
+  if (!link || st.sync === 'conflict') return Promise.resolve()
+  if (!drive.tokenFor(link.email)) { set({ sync: 'signin' }); return Promise.resolve() }
+  return busy = (async () => {
+    try {
+      const f = await drive.info(link.fileId)
+      if (st.active !== id || !st.link) return
+      const theirs = !!f.md5Checksum && f.md5Checksum !== link.seen
+      if (theirs && st.link.dirty) { set({ sync: 'conflict' }); return }
+      if (theirs) {
+        const w = readWorkspace(await drive.download(link.fileId))
+        if (st.active !== id) return
+        if (!w) { set({ sync: 'offline', problem: 'The file in Google Drive can\'t be read. Nothing here was changed.' }); return }
+        if (st.link.dirty) { set({ sync: 'conflict' }); return }
+        write(K.ws(id), w); set({ ws: w }); setLink(id, { ...st.link, seen: f.md5Checksum! })
+      } else if (st.link.dirty) {
+        const sent = JSON.stringify(st.ws), g = await drive.overwrite(link.fileId, sent)
+        const l = { ...link, seen: g.md5Checksum ?? '', dirty: JSON.stringify(st.active === id ? st.ws : read(K.ws(id))) !== sent }
+        setLink(id, l)
+      }
+      if (st.active === id) { set({ sync: st.link?.dirty ? 'saving' : 'saved', problem: '' }); if (st.link?.dirty) { clearTimeout(timer); timer = setTimeout(() => void syncNow(), 1500) } }
+    } catch (e) { if (st.active === id) { trouble(e); if (st.sync === 'offline') { clearTimeout(timer); timer = setTimeout(() => void syncNow(), 15000) } } }
+    finally { busy = null; lastSync = Date.now() }
+  })()
+}
+/** Both this device and Drive changed. Whichever is set aside is kept as its own profile, so nothing is lost. */
 export async function settle(keep: 'mine' | 'theirs') {
-  if (!sb || !session) return
-  if (keep === 'theirs') { drop(draftKey()); await load(); return }
-  const { data, error } = await sb.from('workspaces').select('rev').eq('user_id', session.user.id).maybeSingle()
-  if (error) return
-  rev = data?.rev ?? 0; set({ saving: 'saving' }); await push()
+  const link = st.link, id = st.active; if (!link) return
+  try {
+    const f = await drive.info(link.fileId), w = readWorkspace(await drive.download(link.fileId))
+    if (!w || st.active !== id) return
+    const aside = keep === 'mine' ? w : st.ws, spare = { id: uid(), name: `${personName(st.people.find(p => p.id === id))} (other version)`.slice(0, 40) }
+    if (!write(K.ws(spare.id), aside)) { set({ problem: 'There\'s no room on this device to keep both versions. Download a backup in Settings first.' }); return }
+    const people = [...st.people, spare]; write(K.people, people); set({ people })
+    if (keep === 'theirs') { write(K.ws(id), w); set({ ws: w }) }
+    setLink(id, { ...link, seen: f.md5Checksum ?? '', dirty: keep === 'mine' }); set({ sync: 'saving' }); await syncNow()
+  } catch (e) { trouble(e); if (st.sync !== 'gone') set({ sync: 'conflict' }) }
 }
-export function takeLocal(yes: boolean) {
-  const w = readWorkspace(read(LOCAL)); set({ offerLocal: false })
-  if (yes && w) update(() => w)
+const fileFor = (ws: Workspace) => `vouch - ${(personName(st.people.find(p => p.id === st.active)) || ws.profile.name).replace(/[\\/:*?"<>|]/g, '')}.json`
+/** Starts keeping the open profile in Drive. Call from a tap. */
+export async function linkDrive() {
+  const id = st.active, t = await drive.connect(), body = st.ws
+  const f = await drive.create(fileFor(body), JSON.stringify(body))
+  if (st.active !== id) return
+  setLink(id, { fileId: f.id, email: t.email, seen: f.md5Checksum ?? '', dirty: st.ws !== body }); set({ sync: 'saved', problem: '' }); if (st.link?.dirty) void syncNow()
 }
-export const signIn = () => sb!.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } })
-export async function signOut() { if (sb) { await sb.auth.signOut() } }
+export async function resume() {
+  const l = st.link; if (!l) return
+  const t = await drive.connect(l.email)
+  if (t.email !== l.email) { throw new drive.DriveError('signin', `This profile is kept in ${l.email}. You signed in as ${t.email}.`) }
+  set({ sync: 'saving', problem: '' }); await syncNow()
+}
+export function unlink() { setLink(st.active, null); set({ sync: 'none', problem: '' }); drive.forget() }
+/** Saves to a new file after the old one was deleted. */
+export async function relink() { setLink(st.active, null); set({ sync: 'none' }); await linkDrive() }
+export async function findFiles() { const t = await drive.connect(); return { email: t.email, files: (await drive.list()).filter(f => !st.people.some(p => (read(K.link(p.id)) as Link | null)?.fileId === f.id)) } }
+export async function openFile(f: drive.DriveFile, email: string) {
+  const ws = readWorkspace(await drive.download(f.id)); if (!ws) throw new drive.DriveError('net', 'That file isn\'t a vouch profile.')
+  const now = await drive.info(f.id), only = st.people.length === 1 && !hasContent(st.ws) ? st.people[0].id : ''
+  addPerson(f.name.replace(/^vouch - |\.json$/g, ''), ws, { fileId: f.id, email, seen: now.md5Checksum ?? '', dirty: false })
+  if (only) removePerson(only)
+}

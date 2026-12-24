@@ -1,40 +1,31 @@
 import { useState } from 'react'
-import { settle, signIn, signOut, sb, load, takeLocal, useStore, hasContent } from '../lib/store'
-import { go, useRoute } from './bits'
+import { hasContent, relink, settle, unlink, useStore } from '../lib/store'
+import { useRoute } from './bits'
 import { Import } from './Import'
 import { Evidence, Strengthen } from './Evidence'
 import { Cvs, NewCv } from './Cvs'
 import { Editor } from './Editor'
+import { JobDesk, Jobs, NewJob } from './Jobs'
+import { People, Where } from './People'
 import { Settings } from './Settings'
 
 const Mark = () => <a className="mark" href="#/" aria-label="vouch, home">vouch<svg viewBox="0 0 90 10" aria-hidden><path d="M2 6C20 3 38 9 54 5s22-3 34-1" /></svg></a>
 
 export function App() {
-  const s = useStore(), r = useRoute()
-  const [err, setErr] = useState('')
-  if (s.phase === 'loading') return <main className="gate"><Mark /><p role="status">Opening your workspace…</p></main>
-  if (s.phase === 'signin') return <main className="gate"><Mark />
-    <h1>A CV you can back up, line by line.</h1><p>vouch is private. Sign in with the Google account that was invited.</p>
-    <button className="main" onClick={async () => { const { error } = await signIn(); if (error) setErr('Google sign-in didn\'t open. Try again.') }}>Continue with Google</button>
-    {err && <p className="pencil" role="alert">{err}</p>}</main>
-  if (s.phase === 'denied') return <main className="gate"><Mark /><h1>This account isn't on the list.</h1><p>{s.email} hasn't been invited to vouch. Ask the owner to add it, or use another account.</p><button className="main" onClick={signOut}>Use another account</button></main>
-  if (s.phase === 'error') return <main className="gate"><Mark /><h1>Your workspace didn't load.</h1><p>Nothing has been changed. Check your connection and try again.</p><button className="main" onClick={load}>Try again</button>{sb && <button onClick={signOut}>Sign out</button>}</main>
-
+  const s = useStore(), r = useRoute(), [err, setErr] = useState('')
   const page = r[0] ?? '', has = hasContent(s.ws)
-  const at = page === 'evidence' || page === 'strengthen' || page === 'import' ? 'evidence' : page === 'settings' ? 'settings' : 'cvs'
-  const body = page === 'cv' && r[1] ? <Editor key={r[1]} id={r[1]} /> : page === 'import' ? <Import /> : page === 'settings' ? <Settings />
-    : page === 'evidence' ? <Evidence /> : page === 'strengthen' ? <Strengthen /> : page === 'new' ? <NewCv /> : has ? <Cvs /> : <Import first />
+  const at = ['evidence', 'strengthen', 'import'].includes(page) ? 'evidence' : page === 'settings' ? 'settings' : page === 'jobs' || page === 'job' ? 'jobs' : 'cvs'
+  const body = page === 'cv' && r[1] ? <Editor key={r[1]} id={r[1]} /> : page === 'jobs' ? <Jobs /> : page === 'job' && r[1] === 'new' ? <NewJob from={r[2]} /> : page === 'job' && r[1] ? <JobDesk key={r[1]} id={r[1]} />
+    : page === 'import' ? <Import /> : page === 'settings' ? <Settings /> : page === 'evidence' ? <Evidence /> : page === 'strengthen' ? <Strengthen /> : page === 'new' ? <NewCv /> : has ? <Cvs /> : <Import first />
   return <>
     <header className="bar"><Mark />
-      <nav aria-label="Main">
-        {([['', 'cvs', 'CVs'], ['evidence', 'evidence', 'Evidence'], ['settings', 'settings', 'Settings']] as const).map(([h, k, t]) =>
-          <a key={k} href={'#/' + h} aria-current={at === k ? 'page' : undefined}>{t}</a>)}
-      </nav>
-      <span className="state" role="status">{s.saving === 'saving' ? 'Saving' : s.saving === 'offline' ? 'Not saved yet, retrying' : s.saving === 'saved' && has ? (sb ? 'Saved' : 'Saved on this device') : ''}</span>
+      <nav aria-label="Main">{([['', 'cvs', 'CVs'], ['jobs', 'jobs', 'Jobs'], ['evidence', 'evidence', 'Evidence'], ['settings', 'settings', 'Settings']] as const).map(([h, k, t]) =>
+        <a key={k} href={'#/' + h} aria-current={at === k ? 'page' : undefined}>{t}</a>)}</nav>
+      <Where has={has} /><People />
     </header>
-    {s.saving === 'blocked' && <div className="notice" role="alert">This browser is blocking storage, so changes will be lost when you close the tab. Download a backup in Settings.</div>}
-    {s.saving === 'conflict' && <div className="notice" role="alert"><span>This workspace was changed on another device.</span><button onClick={() => settle('theirs')}>Load the other version</button><button onClick={() => settle('mine')}>Keep this one</button></div>}
-    {s.offerLocal && <div className="notice"><span>There's vouch data saved on this device from before you signed in.</span><button onClick={() => { takeLocal(true); go('') }}>Move it to my account</button><button onClick={() => takeLocal(false)}>Not now</button></div>}
-    {body}
+    {s.blocked && <div className="notice" role="alert">This browser is blocking storage or has run out of room, so changes will be lost when you close the tab. Download a backup in Settings.</div>}
+    {s.sync === 'conflict' && <div className="notice" role="alert"><span>This profile was changed here and on another device. The one you don't pick is kept as a separate profile.</span><button onClick={() => settle('theirs')}>Use the one in Drive</button><button onClick={() => settle('mine')}>Use this one</button></div>}
+    {s.sync === 'gone' && <div className="notice" role="alert"><span>{s.problem} Everything is still on this device.</span><button onClick={() => relink().catch(e => setErr(e.message))}>Save a new file</button><button onClick={unlink}>Stop using Drive</button>{err && <span>{err}</span>}</div>}
+    <div key={s.active}>{body}</div>
   </>
 }
