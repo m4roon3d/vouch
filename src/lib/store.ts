@@ -3,6 +3,7 @@ import * as drive from './drive'
 import { DEFAULT_SECTIONS, emptyProfile, emptyWorkspace, uid, type Job, type Known, type MasterCv, type Stage, type Workspace } from './types'
 import { STAGES } from './tracker'
 import { LOOKS } from './templates'
+import { restamp } from './match'
 
 /** Everything is saved on this device first. Google Drive, when connected, is a second copy that other devices can open. */
 export interface Person { id: string; name: string }
@@ -24,14 +25,15 @@ export function readWorkspace(x: unknown): Workspace | null {
   const w = x as Workspace
   if (!w || typeof w !== 'object' || w.version !== 1 || !Array.isArray(w.entries) || !Array.isArray(w.masters)) return null
   try {
-    return {
+    return restamp({
       version: 1, profile: { ...emptyProfile(), ...w.profile, links: arr<string>(w.profile?.links).map(String) },
       skills: arr<string>(w.skills).map(String),
-      entries: w.entries.map(e => ({ ...e, title: str(e.title), org: str(e.org), location: str(e.location), start: str(e.start), end: str(e.end), facts: (e.facts ?? []).map(f => ({ id: String(f.id), text: str(f.text), proof: str(f.proof) })) })),
+      entries: w.entries.map(e => ({ ...e, title: str(e.title), org: str(e.org), location: str(e.location), start: str(e.start), end: str(e.end), facts: (e.facts ?? []).map(f => ({ id: String(f.id), text: str(f.text), proof: str(f.proof), ...(arr<string>(f.also).length ? { also: arr<string>(f.also).map(String) } : {}) })) })),
       masters: w.masters.map(readCv),
-      jobs: arr<Job>(w.jobs).map(j => ({ ...j, title: str(j.title), company: str(j.company), url: str(j.url), ad: str(j.ad), needs: arr(j.needs), changes: arr(j.changes), letter: str(j.letter), cv: readCv(j.cv), ...track(j), prep: arr<NonNullable<Job['prep']>[0]>(j.prep).map(a => ({ ...a, q: str(a.q), why: str(a.why), answer: str(a.answer) })) })),
+      jobs: arr<Job>(w.jobs).map(j => ({ ...j, title: str(j.title), company: str(j.company), url: str(j.url), ad: str(j.ad), needs: arr(j.needs), changes: arr(j.changes), letter: str(j.letter), masterStamp: str(j.masterStamp), cv: readCv(j.cv), ...track(j), prep: arr<NonNullable<Job['prep']>[0]>(j.prep).map(a => ({ ...a, q: str(a.q), why: str(a.why), answer: str(a.answer) })) })),
       known: arr<Known>(w.known).map(k => ({ name: str(k.name), role: str(k.role), company: str(k.company) })),
-    }
+      lacks: arr<string>(w.lacks).map(String),
+    })
   } catch { return null }
 }
 /** Jobs saved before the tracker existed get a stage from whether they were marked as sent. */

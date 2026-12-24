@@ -1,6 +1,7 @@
 import { showRange } from './dates'
 import { notIn, unbacked } from './edit'
-import { resolve, cvText } from './resolve'
+import { match, terms } from './match'
+import { newestFirst, resolve, cvText } from './resolve'
 import { hasAny } from './skills'
 import { uid, type Change, type Job, type Ask, type JobNeed, type MasterCv, type Workspace } from './types'
 import { COUNTRIES } from './countries'
@@ -69,7 +70,7 @@ export async function aiReadAd(text: string): Promise<{ title: string; company: 
 /** What Gemini sees: job titles, dates, lines, skills and summary. Not your name, contact details, employer field or proof notes. */
 export function brief(ws: Workspace, job: { cv: MasterCv }): { text: string; ids: Map<string, { entryId: string; factId: string }> } {
   const ids = new Map<string, { entryId: string; factId: string }>(), r = resolve(ws, job.cv); let n = 0
-  const parts = r.blocks.map(b => 'entries' in b ? `${b.title}:\n` + b.entries.map(e => `- ${e.entry.title} (${showRange(e.entry.start, e.entry.end)})\n` + e.bullets.map(x => { const id = `L${++n}`; ids.set(id, { entryId: e.entry.id, factId: x.factId }); return `  [${id}] ${x.text}` }).join('\n')).join('\n')
+  const parts = r.blocks.map(b => 'entries' in b ? `${b.title}:\n` + b.entries.map(e => `- ${e.entry.title} (${showRange(e.entry.start, e.entry.end)})\n` + e.bullets.map(x => { const id = `L${++n}`; ids.set(id, { entryId: e.entry.id, factId: x.factId }); const also = e.entry.facts.find(f => f.id === x.factId)?.also; return `  [${id}] ${x.text}${also?.length ? ` (also counts as: ${also.join(', ')})` : ''}` }).join('\n')).join('\n')
     : 'skills' in b ? `Skills: ${b.skills.join(', ')}` : b.id === 'languages' ? '' : `${b.title}: ${b.text}`)
   return { text: parts.filter(Boolean).join('\n\n'), ids }
 }
@@ -77,28 +78,45 @@ const RULES = 'Use only facts stated in the CV. Never add, change, round or esti
 
 /** Rewordings to review. Any that add something the evidence lacks are thrown away before they are shown. */
 const digits = (t: string) => (t.match(/\d[\d,.]*\d|\d/g) ?? []).map(n => n.replace(/,/g, ''))
-export async function aiTailor(ws: Workspace, job: Job): Promise<{ changes: Change[]; dropped: number; cost: number }> {
-  const { text, ids } = brief(ws, job), c = COUNTRIES[job.cv.country]
-  const { data, cost } = await ask<{ summary?: string; lines?: { id?: string; text?: string; why?: string }[] }>(
+const BLANK_RULE = 'Every starter has one or two blanks in square brackets for a detail only the person knows, such as [what you built with it].'
+/** One read of the ad and CV that prepares everything to approve: rewordings, a summary, and half-written lines for what's missing.
+ *  A rewording that gives a line a new name ("ETL") comes back as a question. One that adds anything else is thrown away. */
+export async function aiTailor(ws: Workspace, job: Job): Promise<{ changes: Change[]; starters: NonNullable<Job['starters']>; dropped: number; cost: number }> {
+  const { text, ids } = brief(ws, job), c = COUNTRIES[job.cv.country], src = source(ws, job), m = match(ws, resolve(ws, job.cv), job)
+  const no = (n: string) => ws.lacks.some(x => x.toLowerCase() === n.toLowerCase()), short = m.needs.filter(n => n.state !== 'proven' && !no(n.name)), ask4 = short.filter(n => n.state !== 'evidence').slice(0, 10)
+  const places = ws.entries.filter(e => (e.kind === 'work' || e.kind === 'project') && e.title).sort(newestFirst).slice(0, 8)
+  const { data, cost } = await ask<{ summary?: string; lines?: { id?: string; text?: string; why?: string }[]; starters?: { need?: string; place?: string; lines?: string[] }[] }>(
     `You edit CVs for a specific job without inventing anything. ${RULES} ${DATA}`,
-    `${ad(job.ad)}\n\nJob title: ${job.title}\nThey ask for: ${job.needs.map(n => n.name + (n.must ? '' : ' (nice to have)')).join(', ')}\n\n<cv>\n${text}\n</cv>\n\nReword up to 8 CV lines so their relevance to this job is easier to see, using the ad's own wording for things the line already says. Each must start with a past-tense action verb (present tense for a current job), run 8 to 28 words, and keep every number in the original. Leave good lines alone. Do not merge lines. "why" is one short plain sentence. Also write a 2 to 3 sentence summary for the top of the CV with no "I", built only from this CV. Use ${c.spelling === 'us' ? 'American' : 'British'} spelling. Avoid clichés such as "results-driven" or "passionate".`,
-    { type: 'OBJECT', properties: { summary: S, lines: list({ type: 'OBJECT', properties: { id: S, text: S, why: S }, required: ['id', 'text', 'why'] }) }, required: ['summary', 'lines'] })
-  const changes: Change[] = []; let dropped = 0; const used = new Set<string>()
+    `${ad(job.ad)}\n\nJob title: ${job.title}\nAlready shown in the CV's lines: ${m.needs.filter(n => n.state === 'proven').map(n => n.name).join(', ') || 'nothing'}\nNot shown yet, most important first: ${short.map(n => n.name + (n.must ? '' : ' (nice to have)')).join(', ') || 'nothing'}\nThe person does not have: ${m.needs.filter(n => no(n.name)).map(n => n.name).join(', ') || 'nothing listed'}\n\n<cv>\n${text}\n</cv>\n\n1. "lines": reword up to 10 CV lines so they answer this ad. First look for lines whose work clearly is an example of something not shown yet, and say so using the ad's exact words. For example a line about Informatica jobs is ETL work. Never do this for a tool the line doesn't use. Then sharpen other relevant lines. Each starts with a past-tense action verb (present tense for a current job), runs 8 to 28 words and keeps every number in the original. Do not merge lines. "why" is one short plain sentence.\n2. "summary": 2 to 3 sentences for the top of the CV, with no "I", built only from this CV and leading with what this job wants most.\n3. "starters": for each of these: ${ask4.map(n => n.name).join(', ') || 'none'}. The person will be asked if they have used it. Give the "place" id where it most plausibly fits, and 3 different half-written CV lines they could finish if it's true. Each names the thing, starts with a past-tense action verb, has no numbers and no leadership claims. ${BLANK_RULE}\nPlaces: ${places.map((e, i) => `[P${i + 1}] ${e.title} (${showRange(e.start, e.end)})`).join('; ') || 'none'}\n\nUse ${c.spelling === 'us' ? 'American' : 'British'} spelling. Avoid clichés such as "results-driven" or "passionate".`,
+    { type: 'OBJECT', properties: { summary: S, lines: list({ type: 'OBJECT', properties: { id: S, text: S, why: S }, required: ['id', 'text', 'why'] }), starters: list({ type: 'OBJECT', properties: { need: S, place: S, lines: list(S) }, required: ['need', 'place', 'lines'] }) }, required: ['summary', 'lines', 'starters'] })
+  const changes: Change[] = []; let dropped = 0; const used = new Set<string>(), bare = (x: unknown) => String(x ?? '').replace(/[[\]]/g, '')
   for (const l of data.lines ?? []) {
-    const at = ids.get(String(l.id).replace(/[[\]]/g, '')), e = at && ws.entries.find(x => x.id === at.entryId), f = e?.facts.find(x => x.id === at!.factId)
+    const at = ids.get(bare(l.id)), e = at && ws.entries.find(x => x.id === at.entryId), f = e?.facts.find(x => x.id === at!.factId)
     if (!at || !e || !f || used.has(at.factId) || typeof l.text !== 'string') continue
     const before = job.cv.entries.find(x => x.entryId === e.id)?.bullets.find(b => b.factId === f.id)?.text ?? f.text, after = l.text.trim().replace(/\s+/g, ' ').replace(/^[•-]\s*/, '')
     if (!after || after === before) continue
     used.add(at.factId)
-    if (unbacked(after, f, e, true).length || digits(before).some(n => !digits(after).includes(n)) || after.split(' ').length > 40) { dropped++; continue }
-    changes.push({ id: uid(), kind: 'bullet', entryId: e.id, factId: f.id, before, after, why: String(l.why ?? '').slice(0, 200), state: 'open', ai: true })
+    const own = [f.text, f.proof, ...(f.also ?? []), e.title, e.org].join(' '), claims = job.needs.filter(n => hasAny(after, terms(n)) && !hasAny(own, terms(n)))
+    const odd = unbacked(after, f, e, true).filter(w => !claims.some(n => hasAny(w, terms(n))))
+    if (odd.length || claims.length > 2 || claims.some(n => no(n.name)) || digits(before).some(n => !digits(after).includes(n)) || after.split(' ').length > 40 || blanksIn(after).length) { dropped++; continue }
+    changes.push({ id: uid(), kind: 'bullet', entryId: e.id, factId: f.id, before, after, why: String(l.why ?? '').slice(0, 200), state: 'open', ai: true, ...(claims.length ? { ask: true, claims: claims.map(n => n.name) } : {}) })
   }
   const sum = String(data.summary ?? '').trim().replace(/\s+/g, ' ')
-  if (sum && sum !== job.cv.summary) { if (notIn(sum, source(ws, job), true).length) dropped++; else changes.push({ id: uid(), kind: 'summary', before: job.cv.summary, after: sum, why: 'Leads with what this job asks for.', state: 'open', ai: true }) }
-  return { changes, dropped, cost }
+  if (sum && sum !== job.cv.summary) { if (notIn(sum, src, true).length || blanksIn(sum).length || job.needs.some(n => hasAny(sum, terms(n)) && !hasAny(src, terms(n)))) dropped++; else changes.push({ id: uid(), kind: 'summary', before: job.cv.summary, after: sum, why: 'Leads with what this job asks for.', state: 'open', ai: true }) }
+  const starters: NonNullable<Job['starters']> = {}
+  for (const s of data.starters ?? []) {
+    const n = ask4.find(x => x.name.toLowerCase() === String(s.need ?? '').trim().toLowerCase()); if (!n) continue
+    const e = places[Number(bare(s.place).slice(1)) - 1], lines = (s.lines ?? []).filter(t => typeof t === 'string').map(t => t.trim().replace(/\s+/g, ' ').replace(/^[•-]\s*/, '')).filter(t => {
+      const said = t.replace(BLANK, ' '), b = blanksIn(t).length
+      const plain = terms(n).reduce((a, x) => a.replaceAll(x, ' '), said) // a number from another line isn't about this one
+      return b > 0 && b < 3 && !/\d/.test(plain) && t.split(' ').length < 40 && hasAny(said, terms(n)) && !notIn(said, [src, ...terms(n)].join('\n'), true).length && !job.needs.some(o => o !== job.needs.find(x => x.name === n.name) && hasAny(said, terms(o)) && !hasAny(src, terms(o)))
+    }).slice(0, 3)
+    if (lines.length) starters[n.name] = { entryId: e?.id ?? '', lines }
+  }
+  return { changes, starters, dropped, cost }
 }
 /** Everything the person has said about themselves. The headline is left out: it's the job they want, not proof they've done it. */
-export const source = (ws: Workspace, job: { cv: MasterCv }) => [cvText({ ...resolve(ws, job.cv), headline: '' }), ...ws.entries.flatMap(e => [e.title, e.org, ...e.facts.flatMap(f => [f.text, f.proof])]), ...ws.skills, ...ws.masters.map(m => m.summary)].join('\n')
+export const source = (ws: Workspace, job: { cv: MasterCv }) => [cvText({ ...resolve(ws, job.cv), headline: '' }), ...ws.entries.flatMap(e => [e.title, e.org, ...e.facts.flatMap(f => [f.text, f.proof, ...(f.also ?? [])])]), ...ws.skills, ...ws.masters.map(m => m.summary)].join('\n')
 /** Things a letter says that the evidence doesn't. Skills from the ad are allowed only as the employer's, so they're still shown for checking. */
 export const letterCheck = (ws: Workspace, job: Job) => job.letter ? notIn([job.title, job.company].filter(Boolean).reduce((t, x) => t.replaceAll(x, ' '), job.letter), source(ws, job), true) : []
 export async function aiLetter(ws: Workspace, job: Job): Promise<{ letter: string; cost: number }> {

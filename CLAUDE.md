@@ -8,6 +8,8 @@
 - The Gemini key never leaves the browser except to Google's Gemini API: not in backups, Drive or logs. Never send names, contact details, employers or proof notes.
 - AI output is only ever a suggestion. Rewordings that add numbers, skills or leadership claims are dropped in `src/lib/ai.ts`.
 - A missing number comes back from AI as a `[blank]` for the person to fill, never as a guess. What they fill in is saved to the evidence.
+- Tailoring (`src/lib/plan.ts`, `src/ui/Tailor.tsx`): "Approve all" may only hold changes the evidence already backs. Anything new (a name like "ETL", a rank, a missing skill) is a question the person answers. Confirmed names live on the fact (`also`), "I don't have it" lives in `lacks`, and neither changes a master CV.
+- Every missing need must have a way to fix it, or say the person doesn't have it. Half-written lines carry a blank and never a number.
 - Fixes must be solvable where they're listed: a suggestion to use, and a way to write it by hand. Rule-based fixes (`src/lib/fix.ts`) may not turn "helped" into sole credit.
 - Templates live in `src/lib/templates.ts`. After changing one, look at a one-page and a long CV: reading the text back doesn't catch overlaps.
 - Word files are always one column, whatever the template.

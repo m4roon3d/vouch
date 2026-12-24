@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { aiFix, BLANK, blanksIn, getAi, money, type Suggestion } from '../lib/ai'
 import { patchFact, unbacked } from '../lib/edit'
 import { gapEntry, lineWork, quickFixes, shorter, unlisted, unshown, type LineWork } from '../lib/fix'
@@ -54,13 +54,13 @@ export function FixBar({ fx }: { fx: Fixer }) {
 }
 
 /** Text with gaps to type into. It can't be used until every gap is filled. */
-function Fill({ text, onUse }: { text: string; onUse: (t: string) => void }) {
+export function Fill({ text, onUse, label = 'Use this', more }: { text: string; onUse: (t: string) => void; label?: string; more?: ReactNode }) {
   const names = blanksIn(text), [v, setV] = useState<string[]>(() => names.map(() => '')), parts = text.split(BLANK), ok = v.every(x => x.trim())
   // split() with one capture group alternates text and blank names
   const done = parts.map((p, i) => i % 2 ? v[(i - 1) / 2].trim() : p).join('')
   return <form onSubmit={e => { e.preventDefault(); if (ok) onUse(done) }}><p className="fill">{parts.map((p, i) => i % 2 ? <input key={i} aria-label={p} placeholder={p} value={v[(i - 1) / 2]} style={{ width: `${Math.max(p.length, v[(i - 1) / 2].length) + 3}ch` }} onChange={e => setV(v.map((x, k) => k === (i - 1) / 2 ? e.target.value : x))} /> : <span key={i}>{p}</span>)}</p>
-    <p className="small">Fill the gap with your real figure. An honest estimate is fine if you can explain it. It's saved to your evidence too.</p>
-    <div className="acts"><button className="main" disabled={!ok}>Use this</button></div></form>
+    <p className="small">{/\bhow (many|much|often|long)|number|%/i.test(names.join(' ')) ? 'Fill the gap with your real figure. An honest estimate is fine if you can explain it.' : 'Fill the gap with what you really did.'} It's saved to your evidence too.</p>
+    <div className="acts"><button className="main" disabled={!ok}>{label}</button>{more}</div></form>
 }
 
 export function LineFix({ w, fx, bare }: { w: LineWork; fx: Fixer; bare?: boolean }) {
