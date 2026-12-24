@@ -23,7 +23,7 @@ export const Missing = ({ what }: { what: string }) => <main className="page nar
 /** The editing desk, shared by master CVs and CVs tailored to a job. */
 export function Desk({ cv, set, before = [], after = [], actions, company, title, onTitle }: { cv: MasterCv; set: (p: Partial<MasterCv>) => void; before?: Extra[]; after?: Extra[]; actions?: ReactNode; company?: string; title?: string; onTitle?: (t: string) => void }) {
   const { ws } = useStore(), snap = useSnap(), isJob = before.length > 0
-  const tabs: [string, string][] = [...before.map(x => [x.key, x.label] as [string, string]), ['check', 'Check'], ['write', 'Write'], ...after.map(x => [x.key, x.label] as [string, string]), ['design', 'Design'], ['preview', 'Preview']]
+  const tabs: [string, string][] = [...before.map(x => [x.key, x.label] as [string, string]), ...(isJob ? [] : [['check', 'Check'] as [string, string]]), ['write', 'Write'], ...after.map(x => [x.key, x.label] as [string, string]), ['design', 'Design'], ['preview', 'Preview']]
   const [tab, setTab] = useState(tabs[0][0]), [made, setMade] = useState<Made | null>(null)
   const r = useMemo(() => resolve(ws, cv), [ws, cv])
   const q = quality(r, cv, ws.profile, made?.pages), d = isJob ? null : demandFor(cv.targetRole, cv.ads, snap, cv.skills), rd = d && readiness(r, d)
@@ -34,6 +34,7 @@ export function Desk({ cv, set, before = [], after = [], actions, company, title
     <div className="work">
       <div className="top"><input className="title" aria-label={isJob ? 'Job title' : 'CV name'} value={title ?? cv.name} onChange={e => onTitle ? onTitle(e.target.value) : set({ name: e.target.value })} />{actions}<button className="main" onClick={download}>Download PDF</button></div>
       <div className="tabs" role="tablist" aria-label="Edit this CV">{tabs.map(([t, l]) => <button key={t} role="tab" aria-selected={tab === t} className={t} onClick={() => setTab(t)}>{l}</button>)}</div>
+      {!!made?.unread.length && tab !== 'check' && <p className="pencil">Screening software may not read: {made.unread.slice(0, 4).join(', ')}</p>}
       {tab === 'check' && <Check {...{ cv, q, rd, made, set, jump, isJob }} />}
       {tab === 'write' && <Write {...{ cv, set, fixes: q.fixes }} />}
       {tab === 'design' && <Design {...{ cv, set, isJob }} />}
@@ -49,7 +50,7 @@ function Check({ cv, q, rd, made, set, jump, isJob }: { isJob: boolean; cv: Mast
   const text = (f: Fix) => { if (!f.factId) return ''; const b = cv.entries.flatMap(e => e.bullets).find(b => b.factId === f.factId); return b?.text ?? ws.entries.flatMap(e => e.facts).find(x => x.id === f.factId)?.text ?? '' }
   const list = all ? q.fixes : q.fixes.slice(0, 6)
   return <div>
-    <div className="pair big"><Score n={q.score} label="Quality" />{!isJob && <Score n={rd?.score ?? null} label="Role readiness" />}</div>
+    <div className="pair big"><Score n={q.score} label="Quality" big />{!isJob && <Score n={rd?.score ?? null} label="Role readiness" big />}</div>
     <section><h2>{q.fixes.length ? `${q.fixes.length} ${q.fixes.length === 1 ? 'thing' : 'things'} to fix` : 'Nothing left to fix'}</h2>
       <ul className="fixes">{list.map(f => <li key={f.id} className={f.level}>
         <button onClick={() => f.factId ? jump(f.factId) : f.area === 'complete' && /summary|skills/i.test(f.text) ? jump() : go(/job|date|education|gap|starts|months/i.test(f.text) ? 'evidence' : f.area === 'wording' || f.area === 'results' ? 'evidence' : 'settings')}><b>{f.text}</b>{text(f) && <q>{text(f)}</q>}{f.hint && <span>{f.hint}</span>}</button></li>)}</ul>

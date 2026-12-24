@@ -41,20 +41,28 @@ export type Change = { id: string; why: string; state: 'open' | 'yes' | 'no'; ai
   | { kind: 'add'; entryId: string; factId: string }
   | { kind: 'bullet'; entryId: string; factId: string; before: string; after: string })
 
+export type Stage = 'saved' | 'applied' | 'screening' | 'interview' | 'offer' | 'closed'
+export interface Contact { name: string; role: string; email: string }
+/** Someone from Kith, kept only so vouch can say who you know at a company. */
+export interface Known { name: string; role: string; company: string }
+
 /** A CV tailored to one job. `cv` starts as a copy of a master and never changes it. */
 export interface Job {
   id: string; title: string; company: string; url: string; ad: string
   needs: JobNeed[]; years: number | null; readBy: 'rules' | 'ai'
   cv: MasterCv; masterId: string; masterStamp: string; before: number
   changes: Change[]; letter: string; createdAt: string
+  stage: Stage; log: { stage: Stage; at: string }[]
+  followUp: string // YYYY-MM-DD, or empty
+  notes: string; place: string; contact: Contact; inKith?: boolean
   /** Exactly what was sent, frozen, so later edits to evidence can't alter it. */
   sent?: { at: string; r: unknown; cv: MasterCv; letter: string }
 }
 
-export interface Workspace { version: 1; profile: Profile; entries: Entry[]; skills: string[]; masters: MasterCv[]; jobs: Job[] }
+export interface Workspace { version: 1; profile: Profile; entries: Entry[]; skills: string[]; masters: MasterCv[]; jobs: Job[]; known: Known[] }
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3)
 export const emptyProfile = (): Profile => ({ name: '', email: '', phone: '', location: '', links: [], languages: '', notice: '', workRights: '', nationality: '' })
-export const emptyWorkspace = (): Workspace => ({ version: 1, profile: emptyProfile(), entries: [], skills: [], masters: [], jobs: [] })
+export const emptyWorkspace = (): Workspace => ({ version: 1, profile: emptyProfile(), entries: [], skills: [], masters: [], jobs: [], known: [] })
 export const KIND_LABEL: Record<EntryKind, string> = { work: 'Work', project: 'Projects', education: 'Education', certification: 'Certifications' }
 export const DEFAULT_SECTIONS: SectionId[] = ['summary', 'skills', 'work', 'project', 'education', 'certification', 'languages']

@@ -15,6 +15,10 @@ A private CV builder for three people. You keep your evidence once (jobs, projec
 
 - **Tailoring**: paste a job ad to get a copy of a master CV, a match score with its workings, and changes to accept or turn down one by one. The master is never touched.
 - **Cover letters** and a **frozen copy of what you sent** for each job.
+- **Job tracker**: six stages, follow-up reminders, contacts, notes and history. Moving a job to Applied keeps a copy of what you sent.
+- **Saving jobs** from other sites: a bookmark button on a computer, the share menu on Android once vouch is installed, and "Tailor CV" on shoreless.dev. All of them open a draft to check first; nothing is saved by a link alone.
+- **Kith**: copy jobs into Kith's Restore box, and load a Kith backup to see who you know at a company (names, roles and companies only).
+- **Three looks**: Proof sheet, Night desk and Certificate, remembered per profile.
 - **Profiles**: several people can use one browser, each with their own evidence, CVs and Drive.
 - **Google Drive** (optional): each profile can be kept in its owner's own Drive and opened on another device.
 - **Your own Gemini key** (optional) to read any kind of job ad, suggest rewording and draft letters.
@@ -29,8 +33,9 @@ The Gemini key stays in the browser and is sent only to Google's Gemini API. Req
 AI rewordings that add a number, a known skill or a leadership claim missing from the evidence are thrown away. That check can't catch every subtle exaggeration, so each one still needs reading.
 
 ## Next
-1. Job tracker, one-click save, shoreless.dev "Tailor CV" button, Kith import
-2. Word export, interview prep, Claude and Kith connections
+1. Interview prep: likely questions for each line, with answers from your evidence
+2. Word export
+3. A live link with Claude and Kith
 
 ## Run it
 ```

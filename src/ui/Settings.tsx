@@ -3,6 +3,8 @@ import { getAi, MODELS, money, setAi, testKey } from '../lib/ai'
 import { CLIENT_ID, prepare, type DriveFile } from '../lib/drive'
 import { findFiles, getWs, linkDrive, openFile, personName, readWorkspace, removePerson, rename, resume, switchTo, unlink, update, useStore } from '../lib/store'
 import type { Profile } from '../lib/types'
+import { setTheme, THEMES, useTheme, type Theme } from '../lib/theme'
+import { Saving } from './Jobs'
 import { Field, go, save } from './bits'
 
 export function Settings() {
@@ -10,11 +12,12 @@ export function Settings() {
   const set = (x: Partial<Profile>) => update(w => ({ ...w, profile: { ...w.profile, ...x } }))
   const F: [keyof Profile, string, string?][] = [['name', 'Name'], ['email', 'Email'], ['phone', 'Phone', 'Include the country code.'], ['location', 'City and country'], ['languages', 'Languages', 'For Germany, add levels: English C2, German B1.'], ['notice', 'Notice period', 'Printed on CVs for India and the Gulf.'], ['workRights', 'Work rights or visa status', 'Printed on CVs for the Gulf and Australia.'], ['nationality', 'Nationality', 'Printed on CVs for the Gulf only.']]
   return <main className="page narrow"><h1>Settings</h1>
+    <Look />
     <section className="sheet"><h2>Your details</h2><div className="grid2">
       {F.map(([k, l, h]) => <Field key={k} label={l} hint={h}><input value={p[k] as string} onChange={e => set({ [k]: e.target.value })} /></Field>)}
       <Field label="Links" hint="One per line. LinkedIn first."><textarea rows={3} defaultValue={p.links.join('\n')} onChange={e => set({ links: e.target.value.split('\n').map(s => s.trim().replace(/^https?:\/\/(www\.)?/, '')).filter(Boolean) })} /></Field>
     </div></section>
-    <Drive /><Key /><Profiles />
+    <Drive /><Key /><Saving /><Profiles />
     <section className="sheet"><h2>Backup</h2><p>A backup holds this profile's evidence, CVs, jobs and letters. It never includes your Gemini key.</p>
       <div className="acts"><button onClick={() => save(new Blob([JSON.stringify(ws, null, 2)], { type: 'application/json' }), `vouch backup ${new Date().toISOString().slice(0, 10)}.json`)}>Download backup</button>
         <label className="btn">Restore backup<input type="file" accept=".json,application/json" onChange={async e => {
@@ -25,6 +28,11 @@ export function Settings() {
           const got = w; update(() => got); setMsg('Backup restored.')
         }} /></label></div>{msg && <p role="status">{msg}</p>}</section>
   </main>
+}
+
+function Look() {
+  const t = useTheme()
+  return <section className="sheet"><h2>Look</h2><fieldset><legend>Each profile keeps its own. It doesn't change your CV.</legend><div className="looks">{(Object.keys(THEMES) as Theme[]).map(k => <label key={k} className="look" data-look={k}><input type="radio" name="look" checked={t === k} onChange={() => setTheme(k)} /><i aria-hidden><b>81</b><span /><span /><span /></i><strong>{THEMES[k].name}</strong><small>{THEMES[k].note}</small></label>)}</div></fieldset></section>
 }
 
 function Drive() {
