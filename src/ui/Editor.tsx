@@ -35,7 +35,7 @@ export function Desk({ cv, set, before = [], after = [], actions, company, title
   const mine = [...before, ...after].find(x => x.key === tab)
   return <main className="editor" data-tab={tab}>
     <div className="work">
-      <div className="top"><input className="title" aria-label={isJob ? 'Job title' : 'CV name'} value={title ?? cv.name} onChange={e => onTitle ? onTitle(e.target.value) : set({ name: e.target.value })} />{actions}<button onClick={word}>Get Word</button><button className="main" onClick={download}>Get PDF</button></div>
+      <div className="top"><Grow className="title" aria-label={isJob ? 'Job title' : 'CV name'} value={title ?? cv.name} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } }} onChange={e => { const t = e.target.value.replace(/\n+/g, ' '); if (onTitle) onTitle(t); else set({ name: t }) }} />{actions}<button onClick={word}>Get Word</button><button className="main" onClick={download}>Get PDF</button></div>
       <div className="tabs" role="tablist" aria-label="Edit this CV">{tabs.map(([t, l]) => <button key={t} role="tab" aria-selected={tab === t} className={t} onClick={() => setTab(t)}>{l}</button>)}</div>
       {!!made?.unread.length && tab !== 'check' && <p className="pencil">Screening software may not read: {made.unread.slice(0, 4).join(', ')}</p>}
       {tab === 'check' && <Check {...{ cv, q, rd, made, set, fx }} />}

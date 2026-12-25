@@ -1,5 +1,5 @@
 import { monthNo } from './dates'
-import { cvText, resolve, type ResolvedCv } from './resolve'
+import { cvText, resolve, TITLES, type ResolvedCv } from './resolve'
 import { findSkills, hasAny } from './skills'
 import { uid, type Change, type Job, type JobNeed, type MasterCv, type Workspace } from './types'
 
@@ -54,7 +54,7 @@ export function match(ws: Workspace, r: ResolvedCv, job: Pick<Job, 'needs' | 'ye
 
 const hash = (s: string) => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0; return h.toString(36) }
 /** A short fingerprint of what a master prints, to notice later that it has changed. New evidence that isn't on the master doesn't count. */
-export const stamp = (ws: Workspace, cv: MasterCv): string => '2-' + hash(JSON.stringify([resolve(ws, cv).blocks.map(b => 'entries' in b ? b.entries.map(e => [e.entry.title, e.entry.org, e.entry.location, e.entry.start, e.entry.end, e.bullets.map(x => x.text)]) : b), cv.headline]))
+export const stamp = (ws: Workspace, cv: MasterCv): string => '2-' + hash(JSON.stringify([resolve(ws, cv).blocks.map(b => 'entries' in b ? b.entries.map(e => [e.entry.title, e.entry.org, e.entry.location, e.entry.start, e.entry.end, e.bullets.map(x => x.text)]) : { ...b, title: TITLES[b.id] }), cv.headline]))
 /** Fingerprints from before "2-" covered unprinted evidence too. Ones that still match are brought up to date when a profile loads. */
 export const restamp = (ws: Workspace): Workspace => ws.jobs.some(j => j.masterStamp && !j.masterStamp.startsWith('2-')) ? { ...ws, jobs: ws.jobs.map(j => { const m = ws.masters.find(x => x.id === j.masterId); return m && !j.masterStamp.startsWith('2-') && hash(JSON.stringify([resolve(ws, m).blocks, m.headline])) === j.masterStamp ? { ...j, masterStamp: stamp(ws, m) } : j }) } : ws
 

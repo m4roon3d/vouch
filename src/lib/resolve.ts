@@ -1,5 +1,6 @@
 import { COUNTRIES } from './countries'
 import { monthNo } from './dates'
+import { LOOKS } from './templates'
 import { DEFAULT_SECTIONS, uid, type Entry, type EntryKind, type MasterCv, type SectionId, type Workspace } from './types'
 
 export interface CvLine { factId: string; text: string; proof: string; reworded: boolean }
@@ -10,7 +11,7 @@ export type CvBlock =
   | { id: EntryKind; title: string; entries: CvEntry[] }
 export interface ResolvedCv { name: string; headline: string; contact: string[]; personal: string[]; blocks: CvBlock[] }
 
-const TITLES: Record<SectionId, string> = { summary: 'Summary', skills: 'Skills', work: 'Experience', project: 'Projects', education: 'Education', certification: 'Certifications', languages: 'Languages' }
+export const TITLES: Record<SectionId, string> = { summary: 'Summary', skills: 'Skills', work: 'Experience', project: 'Projects', education: 'Education', certification: 'Certifications', languages: 'Languages' }
 
 export const newestFirst = (a: Entry, b: Entry) => {
   const e = (x: Entry) => (x.end || x.start ? monthNo(x.end || x.start, true) : -1)
@@ -20,7 +21,7 @@ export const newestFirst = (a: Entry, b: Entry) => {
 
 /** Turns a CV's references into the text that gets printed. Anything whose evidence was deleted drops out. */
 export function resolve(ws: Workspace, cv: MasterCv): ResolvedCv {
-  const p = ws.profile, c = COUNTRIES[cv.country]
+  const p = ws.profile, c = COUNTRIES[cv.country], names = { ...TITLES, ...LOOKS[cv.template]?.titles }
   const wants = new Set(c.wants.map(w => w.field))
   const personal = [
     wants.has('nationality') && p.nationality && `Nationality: ${p.nationality}`,
@@ -29,9 +30,9 @@ export function resolve(ws: Workspace, cv: MasterCv): ResolvedCv {
   ].filter(Boolean) as string[]
   const blocks: CvBlock[] = []
   for (const id of cv.sections) {
-    if (id === 'summary') { if (cv.summary.trim()) blocks.push({ id, title: TITLES[id], text: cv.summary.trim() }) }
-    else if (id === 'languages') { if (p.languages.trim()) blocks.push({ id, title: TITLES[id], text: p.languages.trim() }) }
-    else if (id === 'skills') { if (cv.skills.length) blocks.push({ id, title: TITLES[id], skills: cv.skills }) }
+    if (id === 'summary') { if (cv.summary.trim()) blocks.push({ id, title: names[id], text: cv.summary.trim() }) }
+    else if (id === 'languages') { if (p.languages.trim()) blocks.push({ id, title: names[id], text: p.languages.trim() }) }
+    else if (id === 'skills') { if (cv.skills.length) blocks.push({ id, title: names[id], skills: cv.skills }) }
     else {
       const entries = cv.entries.flatMap(r => {
         const entry = ws.entries.find(e => e.id === r.entryId)
@@ -42,7 +43,7 @@ export function resolve(ws: Workspace, cv: MasterCv): ResolvedCv {
           return f && text ? [{ factId: f.id, text, proof: f.proof, reworded: b.text !== undefined && b.text !== f.text }] : []
         }) }]
       }).sort((a, b) => newestFirst(a.entry, b.entry))
-      if (entries.length) blocks.push({ id, title: TITLES[id], entries })
+      if (entries.length) blocks.push({ id, title: names[id], entries })
     }
   }
   return { name: p.name, headline: cv.headline, contact: [p.email, p.phone, p.location, ...p.links].filter(Boolean), personal, blocks }
