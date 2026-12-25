@@ -4,7 +4,7 @@ import type { ResolvedCv } from '../lib/resolve'
 import { LOOKS } from '../lib/templates'
 import type { MasterCv, TemplateId } from '../lib/types'
 
-const ORDER: TemplateId[] = ['plain', 'classic', 'banner', 'margin', 'timeline', 'executive', 'bold', 'monogram', 'compact', 'sidebar']
+const ORDER: TemplateId[] = ['plain', 'director', 'ledger', 'tint', 'classic', 'banner', 'margin', 'timeline', 'executive', 'bold', 'monogram', 'compact', 'sidebar', 'duo', 'panel']
 /** Every template drawn with the person's own CV, one after another so the page stays quick. */
 export function Templates({ r, cv, set }: { r: ResolvedCv; cv: MasterCv; set: (t: TemplateId) => void }) {
   const [pics, setPics] = useState<Partial<Record<TemplateId, string>>>({}), run = useRef(0), key = JSON.stringify([r, cv.accent, cv.size, cv.country])

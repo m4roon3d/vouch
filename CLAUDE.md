@@ -11,7 +11,7 @@
 - Tailoring (`src/lib/plan.ts`, `src/ui/Tailor.tsx`): "Approve all" may only hold changes the evidence already backs. Anything new (a name like "ETL", a rank, a missing skill) is a question the person answers. Confirmed names live on the fact (`also`), "I don't have it" lives in `lacks`, and neither changes a master CV.
 - Every missing need must have a way to fix it, or say the person doesn't have it. Half-written lines carry a blank and never a number.
 - Fixes must be solvable where they're listed: a suggestion to use, and a way to write it by hand. Rule-based fixes (`src/lib/fix.ts`) may not turn "helped" into sole credit.
-- Templates live in `src/lib/templates.ts`. After changing one, look at a one-page and a long CV: reading the text back doesn't catch overlaps.
+- Templates live in `src/lib/templates.ts`. After changing one, look at a one-page and a long CV: reading the text back doesn't catch overlaps. Templates are vouch's own designs: follow common CV formats, never copy another product's.
 - Word files are always one column, whatever the template.
 - Kith reads vouch's Drive file (`vouch - <name>.json`) and sends changes back by `#/kith/` link. Keep the file name, `jobs[].id`, `stage`, `contact`, `followUp`, `notes` and `sent.at` stable.
 - When a sync conflict is settled, keep both versions.

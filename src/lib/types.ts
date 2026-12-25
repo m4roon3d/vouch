@@ -1,6 +1,6 @@
 export type CountryId = 'in' | 'us' | 'uk' | 'de' | 'ae' | 'au'
 export type EntryKind = 'work' | 'project' | 'education' | 'certification'
-export type TemplateId = 'plain' | 'classic' | 'compact' | 'banner' | 'margin' | 'timeline' | 'executive' | 'bold' | 'monogram' | 'sidebar'
+export type TemplateId = 'plain' | 'classic' | 'compact' | 'banner' | 'margin' | 'timeline' | 'executive' | 'bold' | 'monogram' | 'sidebar' | 'director' | 'ledger' | 'tint' | 'duo' | 'panel'
 
 /** One thing you did. `proof` is how you would back it up if someone asked. */
 /** `also` holds names the person confirmed this counts as, such as "ETL" for an Informatica line. */
